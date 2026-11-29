@@ -383,9 +383,6 @@ type statsView struct {
 	Total    ingest.Stats
 	Chart    chartJSON
 	HasChart bool
-	// DayGranular marks the rolling 24h preset, which shows both UTC days
-	// the window touches because counters are only kept per day.
-	DayGranular bool
 }
 
 // setupView is the client setup page: one tab per supported client.
@@ -837,13 +834,12 @@ func (s *server) statsPage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	d.S.DayGranular = u.Range == "24h"
 	s.render(w, r, "stats", d)
 }
 
 // fragStats is the SSE-refreshable section of the stats page.
 func (s *server) fragStats(w http.ResponseWriter, r *http.Request) {
-	u, from, to, limit, err := statsRangeParam(r)
+	_, from, to, limit, err := statsRangeParam(r)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -853,7 +849,6 @@ func (s *server) fragStats(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	d.S.DayGranular = u.Range == "24h"
 	s.renderFrag(w, r, "stats", d)
 }
 

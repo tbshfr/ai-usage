@@ -254,12 +254,17 @@ func presetViews(action string, u uiFilter) []presetView {
 	return out
 }
 
+// statsPresetViews swaps the shared rolling 24h pill for a calendar Today:
+// ingestion counters are only persisted per UTC day, so the stats page
+// cannot show a true rolling window.
 func statsPresetViews(u uiFilter) []presetView {
 	out := presetViews("/settings/stats", u)
 	for i := range out {
 		switch out[i].Label {
 		case "24h":
-			out[i].URL = "/settings/stats?range=24h"
+			out[i].Label = "Today"
+			out[i].URL = "/settings/stats?range=today"
+			out[i].Active = u.Range == "today"
 		case "7d":
 			out[i].URL = "/settings/stats"
 		}
@@ -270,23 +275,17 @@ func statsPresetViews(u uiFilter) []presetView {
 // statsRangeParam maps the stats page's day presets to inclusive UTC dates.
 // Unlike the shared API filter, its empty UI state intentionally means seven
 // calendar days so /stats opens with a useful operational overview.
-// Ingestion counters are only persisted per UTC day, so the rolling 24h
-// preset selects every day the window touches: yesterday and today.
 func statsRangeParam(r *http.Request) (uiFilter, string, string, int, error) {
 	rng := r.URL.Query().Get("range")
-	switch rng {
-	case "":
+	if rng == "" {
 		rng = "7d"
-	case legacyTodayRange:
-		rng = "24h"
 	}
 	u := uiFilter{Range: rng}
 	today := startOfDay(time.Now().UTC())
-	var from time.Time
-	var limit int
+	from := today
+	limit := 1
 	switch rng {
-	case "24h":
-		from, limit = today.AddDate(0, 0, -1), 2
+	case "today":
 	case "7d":
 		from, limit = today.AddDate(0, 0, -6), 7
 	case "30d":
@@ -296,7 +295,7 @@ func statsRangeParam(r *http.Request) (uiFilter, string, string, int, error) {
 	case "all":
 		return u, "", today.Format("2006-01-02"), statsDaysLimit, nil
 	default:
-		return u, "", "", 0, badRequest{fmt.Errorf("invalid range %q (want 24h, 7d, 30d, month, or all)", rng)}
+		return u, "", "", 0, badRequest{fmt.Errorf("invalid range %q (want today, 7d, 30d, month, or all)", rng)}
 	}
 	return u, from.Format("2006-01-02"), today.Format("2006-01-02"), limit, nil
 }

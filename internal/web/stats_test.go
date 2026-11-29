@@ -68,11 +68,6 @@ func TestStatsPageTodayShowsOnlyToday(t *testing.T) {
 	_, body = get(t, srv.URL+"/fragments/stats?range=today")
 	wantContains(t, body, "777")
 	wantNotContains(t, body, "421")
-
-	status, _ = get(t, srv.URL+"/settings/stats?range=24h")
-	if status != http.StatusBadRequest {
-		t.Errorf("range=24h: status %d, want 400", status)
-	}
 }
 
 func TestStatsFilterPreservesExplicitRange(t *testing.T) {

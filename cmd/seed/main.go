@@ -31,7 +31,7 @@ type model struct {
 	// USD per million uncached input, output, and cache-read tokens
 	in, out, cache float64
 	reportsCost    bool
-	inputHasCache  bool // Copilot and Codex count cached tokens as input
+	inputHasCache  bool // Copilot, Codex, and OpenCode count cached tokens as input
 }
 
 var models = []model{
@@ -43,8 +43,8 @@ var models = []model{
 	{"codex", "openai", "gpt-6-astra", 5, 10, 50, 1, false, true},
 	{"copilot", "github", "gpt-6-sol", 6, 2, 10, 0.2, false, true},
 	{"copilot", "github", "gemini-3.8-flash", 5, 0.75, 3.75, 0.075, false, true},
-	{"opencode", "openrouter", "moonshotai/kimi-k3", 8, 3, 15, 0.3, true, false},
-	{"opencode", "openrouter", "z-ai/glm-5.3", 4, 1.4, 4.4, 0.26, true, false},
+	{"opencode", "openrouter", "moonshotai/kimi-k3", 8, 3, 15, 0.3, true, true},
+	{"opencode", "openrouter", "z-ai/glm-5.3", 4, 1.4, 4.4, 0.26, true, true},
 }
 
 var repos = []string{"acme/web-app", "acme/api", "acme/infra", "personal/dotfiles", "personal/blog"}
@@ -217,15 +217,18 @@ func seed(ctx context.Context, path string, days, requests int, now time.Time, p
 				cacheRead := int64(float64(8000+r.IntN(60000)) * (0.3 + 0.7*float64(q)/float64(n)))
 				cacheCreate := int64(r.IntN(3000))
 				out := int64(80 + r.IntN(2500))
-				// Claude Code does not report reasoning tokens.
+				// Claude Code and OpenCode do not report reasoning tokens.
 				var reasoning *int64
-				if m.source != "claude-code" && (m.source == "codex" || m.name == "gpt-6-astra" || r.Float64() < 0.2) {
+				if m.source != "claude-code" && m.source != "opencode" && (m.source == "codex" || m.name == "gpt-6-astra" || r.Float64() < 0.2) {
 					reasoning = ptr(int64(float64(out) * (0.2 + 0.5*r.Float64())))
 				}
 				input := uncached
 				if m.inputHasCache {
-					input += cacheRead
-					cacheCreate = 0
+					// Among inclusive sources, the demo data has cache writes only for OpenCode.
+					if m.source != "opencode" {
+						cacheCreate = 0
+					}
+					input += cacheRead + cacheCreate
 				}
 				g := normalize.Generation{
 					ID:                  fmt.Sprintf("%s-%d", conv, q),

@@ -67,7 +67,7 @@ func TestTokenAttribution(t *testing.T) {
 			t.Fatalf("%s: status %d", file, resp.StatusCode)
 		}
 	}
-	post("/v1/traces", "../../testdata/opencode/traces-llm.json", work)
+	post("/v1/traces", "../../testdata/opencode/traces-steps.json", work)
 	post("/v1/logs", "../../testdata/claude/logs-api-request.json", private)
 
 	server := NewGRPCServer(pipeline, nil, store.ForListener(false), nil)

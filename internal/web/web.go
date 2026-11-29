@@ -972,8 +972,8 @@ var reasonKindMeta = map[string]struct {
 	label string
 	note  string
 }{
-	ingest.ReasonKindRejected:   {"Rejected spans", "Spans with no known source's markers, or healthy spans that are never generation records."},
-	ingest.ReasonKindIgnored:    {"Ignored (not used)", "Records that arrived healthy but can never become generations."},
+	ingest.ReasonKindRejected:   {"Rejected spans", "Spans with no known source's markers. Before v0.4.0, healthy spans that are never generation records were also counted here."},
+	ingest.ReasonKindIgnored:    {"Ignored (not used)", "Records that arrived healthy but can never become generations, such as agent, tool, and internal spans, unused logs, and metrics."},
 	ingest.ReasonKindNormError:  {"Normalization errors", "Spans recognized as generations but too malformed to normalize."},
 	ingest.ReasonKindDedup:      {"Deduplicated", "Duplicate generation records, by source (same trace/span ID retried or re-exported)."},
 	ingest.ReasonKindHTTPReject: {"Transport rejections", "Requests rejected before the pipeline; counted per request, not per record."},

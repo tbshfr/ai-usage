@@ -59,17 +59,25 @@ type Generation struct {
 	TokenID int64
 }
 
+// ReportsInclusiveCounts reports whether a source's input count includes
+// cached tokens and its output count includes reasoning tokens
+// (OpenAI-style). Copilot, Codex, and OpenCode do; Claude Code reports
+// separate buckets. storage's uncachedInputSQL and outputTokensSQL must list
+// the same sources.
+func ReportsInclusiveCounts(source string) bool {
+	return source == SourceCopilot || source == SourceCodex || source == SourceOpenCode
+}
+
 // UncachedInput returns the canonical prompt input with cached tokens
-// removed: Copilot and Codex report the prompt count including cached tokens
-// (OpenAI-style), so the cached parts are subtracted there; OpenCode
-// and Claude Code report input separately from cache. Nil stays nil when input was not reported.
+// removed for sources that report input including cache (see
+// ReportsInclusiveCounts). Nil stays nil when input was not reported.
 // This mirrors the storage layer's uncachedInputSQL so single records and
 // aggregates agree; the stored value stays as reported.
 func (g Generation) UncachedInput() *int64 {
 	if g.InputTokens == nil {
 		return nil
 	}
-	if g.Source != SourceCopilot && g.Source != SourceCodex {
+	if !ReportsInclusiveCounts(g.Source) {
 		v := *g.InputTokens
 		return &v
 	}
@@ -88,15 +96,15 @@ func (g Generation) UncachedInput() *int64 {
 }
 
 // NonReasoningOutput returns the mutually exclusive output-token bucket used
-// for totals. Copilot and Codex report reasoning tokens as a subset of output
-// tokens; OpenCode reports separate output and reasoning buckets.
+// for totals. Sources with inclusive counts report reasoning tokens as a
+// subset of output tokens; Claude Code reports separate buckets.
 // The stored OutputTokens value remains exactly as reported by the source.
 func (g Generation) NonReasoningOutput() *int64 {
 	if g.OutputTokens == nil {
 		return nil
 	}
 	v := *g.OutputTokens
-	if (g.Source == SourceCopilot || g.Source == SourceCodex) && g.ReasoningTokens != nil {
+	if ReportsInclusiveCounts(g.Source) && g.ReasoningTokens != nil {
 		v -= *g.ReasoningTokens
 		if v < 0 {
 			v = 0

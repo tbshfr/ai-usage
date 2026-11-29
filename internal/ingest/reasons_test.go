@@ -93,9 +93,9 @@ func TestReasonCountersFromPipeline(t *testing.T) {
 
 	got := p.ReasonCounts()
 	wantReason(t, got, ReasonKindRejected, ReasonNoSource, 1)
-	// The re-consumed batch rejects the tool call a second time and
+	// The re-consumed batch ignores the tool call a second time and
 	// dedups the healthy generation once.
-	wantReason(t, got, ReasonKindRejected, ReasonNotGeneration, 2)
+	wantReason(t, got, ReasonKindIgnored, ReasonNotGeneration, 2)
 	wantReason(t, got, ReasonKindNormError, ReasonBadAttrs, 1)
 	wantReason(t, got, ReasonKindNormError, ReasonBadIDs, 1)
 	wantReason(t, got, ReasonKindDedup, "copilot", 1)

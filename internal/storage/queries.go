@@ -135,22 +135,27 @@ func CacheHitRate(input, cacheRead, cacheCreation int64) *float64 {
 	return &rate
 }
 
+// inclusiveSourcesSQL lists the sources whose input includes cache and whose
+// output includes reasoning; it must match normalize.ReportsInclusiveCounts.
+const inclusiveSourcesSQL = `('` + normalize.SourceCopilot + `', '` + normalize.SourceCodex + `', '` + normalize.SourceOpenCode + `')`
+
 // uncachedInputSQL is the canonical prompt input as a per-row SQL
-// expression, summed by every aggregate query. Copilot and Codex report the
-// prompt count including cached tokens (OpenAI-style), so cached parts are
-// subtracted there; OpenCode and Claude Code report input separately from cache. Stored
-// rows keep the raw as-reported values. A future source must declare whether
-// prompt count includes cache; defaulting to passthrough would double-count
-// an OpenAI-style source.
-const uncachedInputSQL = `CASE WHEN source IN ('` + normalize.SourceCopilot + `', '` + normalize.SourceCodex + `')
+// expression, summed by every aggregate query. Copilot, Codex, and OpenCode
+// report the prompt count including cached tokens (OpenAI-style), so cached
+// parts are subtracted there; Claude Code reports input separately from
+// cache. Stored rows keep the raw as-reported values. A future source must
+// declare whether prompt count includes cache; defaulting to passthrough
+// would double-count an OpenAI-style source.
+const uncachedInputSQL = `CASE WHEN source IN ` + inclusiveSourcesSQL + `
 	THEN MAX(COALESCE(input_tokens, 0) - COALESCE(cache_read_tokens, 0)
 		- COALESCE(cache_creation_tokens, 0), 0)
 	ELSE COALESCE(input_tokens, 0) END`
 
-// outputTokensSQL is the mutually exclusive output bucket. Copilot and Codex
-// include reasoning in reported output; OpenCode reports separate output and
-// reasoning buckets. Raw rows remain unchanged for provenance.
-const outputTokensSQL = `CASE WHEN source IN ('` + normalize.SourceCopilot + `', '` + normalize.SourceCodex + `')
+// outputTokensSQL is the mutually exclusive output bucket. Copilot, Codex,
+// and OpenCode include reasoning in reported output; Claude Code reports
+// separate output and reasoning buckets. Raw rows remain unchanged for
+// provenance.
+const outputTokensSQL = `CASE WHEN source IN ` + inclusiveSourcesSQL + `
 	THEN MAX(COALESCE(output_tokens, 0) - COALESCE(reasoning_tokens, 0), 0)
 	ELSE COALESCE(output_tokens, 0) END`
 

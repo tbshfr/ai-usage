@@ -1,25 +1,26 @@
 # Telemetry mapping
 
 This reference records the payloads used to implement and test the source
-normalizers. OpenCode and Copilot were captured on 2026-08-30. Codex was
-captured on 2026-09-07 with CLI v0.153.4.
-Claude Code was captured on 2026-09-24.
+normalizers. Copilot was captured on 2026-08-30. Codex was captured on
+2026-09-07 with CLI v0.153.4. Claude Code was captured on 2026-09-24.
+OpenCode 2.4.2 was captured on 2026-11-29.
 The sanitized fixtures under `testdata` come from those captures.
 
 ## Captured source versions
 
 | Source | Version evidence | Encoding observed | Endpoint paths |
 |---|---|---|---|
-| OpenCode (plugin `@devtheops/opencode-plugin-otel`, self-reports `service.version` 1.2.3; opencode `app.version` 1.5.1) | resource `service.name=opencode` | Always protobuf (`application/x-protobuf`) | `/v1/traces`, `/v1/metrics`, `/v1/logs` |
+| OpenCode 2.4.2 (native, `@effect/opentelemetry` 4.1.0) | resource `service.name=opencode`, `service.version=2.4.2` | Always JSON (`application/json`); `OTEL_EXPORTER_OTLP_PROTOCOL` is ignored | `/v1/traces`, `/v1/logs` |
 | VS Code GitHub Copilot (copilot-chat extension 0.63.0; VS Code version not recorded) | resource `service.name=copilot-chat` | Always JSON (`application/json`) | `/v1/traces`, `/v1/metrics`, `/v1/logs` |
 | Codex CLI 0.153.4 (Rust OTel SDK 0.31.0) | resource `service.name=codex_cli_rs` | JSON observed (`application/json`) | `/v1/logs`, `/v1/traces`, `/v1/metrics` |
 | Claude Code 2.1.280 | resource `service.name=claude-code`, `service.version=2.1.280` | Protobuf observed (`application/x-protobuf`) | `/v1/logs`, `/v1/metrics` |
 
 Resource attributes:
 
-- opencode: `service.name=opencode`, `service.version=1.2.3`,
-  `app.version=1.5.1`, `os.type`, `host.arch`,
-  `deployment.environment=production`
+- opencode: `service.name=opencode`, `service.version=2.4.2`,
+  `deployment.environment.name` (release channel, e.g. `latest`),
+  `opencode.client` (`cli`), `opencode.run` and `service.instance.id` (one
+  random value per process; the CLI and its server export separately)
 - copilot-chat: `service.name=copilot-chat`, `service.version=0.63.0`,
   `session.id` (VS Code session; concatenates a GUID and a Unix-ms timestamp)
 - Codex: `service.name=codex_cli_rs`, `service.version=0.153.4`, `env`,
@@ -116,50 +117,56 @@ spans; spans win because they carry duration and stable IDs.
 
 ## OpenCode
 
-### Signals compared
+OpenCode 2.x exports telemetry natively when `OTEL_EXPORTER_OTLP_ENDPOINT` is
+set in the process that runs the model calls (the background service, or the
+`opencode run --standalone` process). Per-signal endpoints alone do not enable
+it, `OTEL_LOGS_EXPORTER=none` does not disable logs, and
+`OTEL_EXPORTER_OTLP_HEADERS` is honored. OpenCode 1.x used the third-party
+`@devtheops/opencode-plugin-otel` plugin (`opencode.llm` spans); that format
+is no longer ingested.
 
-| Field | `opencode.llm` span | `api_request` log | metrics |
-|---|---|---|---|
-| per-LLM-call granularity | yes | yes | no (cumulative sums) |
-| tokens: input/output | `llm.token_count.prompt` / `.completion` | `input_tokens` / `output_tokens` | `opencode.token.usage` dims `type=input/output/reasoning/cacheRead/cacheCreation` |
-| reasoning | `llm.token_count.completion_details.reasoning` | `reasoning_tokens` | dim `type=reasoning` |
-| cache read | `llm.token_count.prompt_details.cache_read` | `cache_read_tokens` | dim `type=cacheRead` |
-| cache write | `llm.token_count.prompt_details.cache_write` | `cache_creation_tokens` | dim `type=cacheCreation` |
-| cost USD | `llm.cost.total` (also `cost_usd`) | `cost_usd` | `opencode.cost.usage` counter |
-| model | `llm.model_name` | `model` | dim `model` |
-| provider | `llm.system`/`llm.provider` + `gen_ai.provider.name` | `provider` | dim `provider` |
-| duration | span start/end (+ `duration_ms` attr) | `duration_ms` | histogram |
-| stable IDs | traceID + spanID | none | session.id dim only |
-| agent | `agent.name`, `agent.type` | `agent`, `agent.name` | dim `agent` |
-| finish reason | `llm.finish_reason` (e.g. `stop`, `tool-calls`) | not reported | not reported |
+### Spans
 
-The plugin uses OpenInference conventions, not GenAI; `gen_ai.provider.name`
-is the only GenAI bridge attribute it sets. Traces contain exactly two span
-shapes:
+Traces carry every internal effect as a span (plugin loading, SQL
+transactions, HTTP handlers, model resolution; about 200 spans for a two-step
+run); the pipeline counts them as ignored (`not_a_generation`). Only one
+shape carries usage:
 
-- `opencode.llm` (`openinference.span.kind=LLM`, Client): one per LLM call,
-  child of the session span.
-- `opencode.session` (`openinference.span.kind=AGENT`, Internal): session
-  aggregate: `session.total_tokens`, `session.total_cost_usd`,
-  `session.total_messages`. It does not become a generation record.
+- `SessionStep.attempt`: one per model attempt. Its children are
+  `LLM.compile`, `LLM.stream` (the provider call), and `Tool.execute` for tool
+  calls the model requested, so the span duration also covers those tools.
+  `SessionRunner.runStep` is its parent.
 
-Tool calls do not produce their own spans; a tool-using turn is just an
-`opencode.llm` span with `llm.finish_reason=tool-calls`.
+`LLM.stream` repeats `gen_ai.provider.name` and `gen_ai.request.model` but has
+no usage. `SessionTitle.attempt` (title generation) makes a model call but
+exports neither model nor usage, so title generation is not counted.
+`session.id` is set on every span created inside a session.
 
-Content is captured by default on spans: `input.value`, `output.value`,
-`llm.input_messages`, `llm.output_messages` (contrary to the plan's
-assumption; `OPENCODE_CAPTURE_PROMPT_IN_LOGS` only affects logs). Never store
-these.
+| Field | `SessionStep.attempt` attribute |
+|---|---|
+| provider | `gen_ai.provider.name` (e.g. `openrouter`) |
+| model | `gen_ai.request.model` (e.g. `~anthropic/claude-haiku-latest`) |
+| input tokens, including cache | `gen_ai.usage.input_tokens` |
+| output tokens, including reasoning | `gen_ai.usage.output_tokens` |
+| cache read | `gen_ai.usage.cache_read.input_tokens` |
+| cache write | `gen_ai.usage.cache_creation.input_tokens` |
+| reasoning | not reported |
+| cost USD | `opencode.usage.cost_usd` (double) |
+| agent | `gen_ai.agent.name` (e.g. `build`) |
+| session | `session.id` |
+| finish reason | `gen_ai.response.finish_reasons` (array, e.g. `tool-calls`, `stop`) |
+| time to first output | `opencode.llm.first_output_ms` |
 
-Log events (`event.name`): `session.created`, `user_prompt` (only
-`prompt_length` only), `api_request`, and `session.idle` (aggregates).
-No trace/span IDs on log records.
+The inclusive counts were checked against opencode's own per-step records:
+`input_tokens` 8476 = 284 uncached + 8192 cache read, and `output_tokens`
+561 = 230 text + 331 reasoning. Costs matched exactly.
 
-Metrics: `opencode.token.usage` (sum, dim `type`), `opencode.cost.usage`,
-`opencode.session.count/message.count/cache.count/model.usage`,
-`opencode.session.duration/session.token.total/session.cost.total`
-(histograms), `opencode.lines_of_code.total` (gauge). Never generation
-records.
+### Logs and metrics
+
+Log bodies are arrays of `[message, JSON details]` (watcher events, startup,
+shutdown, bus events). The details include CLI arguments, which can contain
+the prompt, and filesystem paths. No record carries usage, so all are counted
+as ignored. No metrics were exported.
 
 ## Codex
 
@@ -208,7 +215,7 @@ as emitted; SQL aggregates and individual API/UI records apply the mirrors
 No per-response cost exists. A provider name appears on a separate
 conversation-start event, but correlating mutable session state would make
 ingestion order-dependent, so the response row keeps provider empty. Metrics
-are aggregate histograms and Codex spans are rejected as non-generation spans.
+are aggregate histograms and Codex spans are ignored as non-generation spans.
 
 Other Codex log types are privacy-sensitive even with
 `log_user_prompt=false`: tool results can contain `arguments` and `output`, and
@@ -261,10 +268,8 @@ the fixtures were replaced with consistent random values.
 
 ### Authoritative signals
 
-OpenCode uses `opencode.llm` spans because they provide per-call granularity,
-all five token types, cost, and stable trace and span IDs. `api_request` logs
-have no stable IDs, metrics are cumulative, and `opencode.session` spans are
-aggregates. Ingesting any of those alternatives would double count usage.
+OpenCode uses `SessionStep.attempt` spans because they are the only signal
+with usage, and they carry cost and stable trace and span IDs.
 
 Copilot uses `chat` spans for the same reasons. Codex uses its terminal
 `response.completed` log because its spans and metrics either aggregate a turn
@@ -298,39 +303,41 @@ emits no response ID.
 For the two span-based sources, `Timestamp` = span start (UTC), `Duration` = end − start,
 `TraceID`/`SpanID` = OTLP IDs, missing values stay nil (never coerce to zero).
 
-| Generation field | Copilot `chat` span | opencode `opencode.llm` span |
+| Generation field | Copilot `chat` span | opencode `SessionStep.attempt` span |
 |---|---|---|
 | ID | `sha256("copilot\|" + traceID + "\|" + spanID)` | `sha256("opencode\|" + traceID + "\|" + spanID)` |
 | Source | `"copilot"` | `"opencode"` |
 | ServiceName | resource `service.name` (`copilot-chat`) | resource `service.name` (`opencode`) |
-| Provider | `gen_ai.provider.name` | `gen_ai.provider.name`, fallback `llm.system` |
-| Model | `gen_ai.response.model`, fallback `gen_ai.request.model` | `llm.model_name` |
-| InputTokens | `gen_ai.usage.input_tokens` | `llm.token_count.prompt` |
-| OutputTokens | `gen_ai.usage.output_tokens` | `llm.token_count.completion` |
-| CacheReadTokens | `gen_ai.usage.cache_read.input_tokens` | `llm.token_count.prompt_details.cache_read` |
-| CacheCreationTokens | `gen_ai.usage.cache_creation.input_tokens` | `llm.token_count.prompt_details.cache_write` |
-| ReasoningTokens | `gen_ai.usage.reasoning.output_tokens`, fallback legacy `gen_ai.usage.reasoning_tokens` | `llm.token_count.completion_details.reasoning` |
-| Cost | Always nil; no attribute exists | `llm.cost.total`, fallback `cost_usd` |
+| Provider | `gen_ai.provider.name` | `gen_ai.provider.name` |
+| Model | `gen_ai.response.model`, fallback `gen_ai.request.model` | `gen_ai.request.model` |
+| InputTokens | `gen_ai.usage.input_tokens` | `gen_ai.usage.input_tokens` |
+| OutputTokens | `gen_ai.usage.output_tokens` | `gen_ai.usage.output_tokens` |
+| CacheReadTokens | `gen_ai.usage.cache_read.input_tokens` | `gen_ai.usage.cache_read.input_tokens` |
+| CacheCreationTokens | `gen_ai.usage.cache_creation.input_tokens` | `gen_ai.usage.cache_creation.input_tokens` |
+| ReasoningTokens | `gen_ai.usage.reasoning.output_tokens`, fallback legacy `gen_ai.usage.reasoning_tokens` | always nil; not reported |
+| Cost | Always nil; no attribute exists | `opencode.usage.cost_usd` |
 | ConversationID | `gen_ai.conversation.id` | `session.id` |
-| AgentName | `gen_ai.agent.name` (absent on top-level chats) | `agent.name` |
+| AgentName | `gen_ai.agent.name` (absent on top-level chats) | `gen_ai.agent.name` |
 | GitRepo | `github.copilot.git.repository` (not observed in capture) | absent |
 | GitBranch | `github.copilot.git.branch` | absent |
 
 Filter rules: ingest only spans with `gen_ai.operation.name=chat` (Copilot)
-or `openinference.span.kind=LLM` / span name `opencode.llm` (opencode).
-Everything else (`invoke_agent`, `execute_tool`, `opencode.session`, metrics,
-and non-authoritative logs) is dropped before normalization. Codex and
-Claude Code use the log events described above; Codex spans are rejected.
+or span name `SessionStep.attempt` with input or output tokens (opencode;
+failed attempts without usage are skipped). Everything else (`invoke_agent`,
+`execute_tool`, opencode's internal spans, metrics, and non-authoritative
+logs) is dropped before normalization. Codex and
+Claude Code use the log events described above; Codex spans are ignored.
 
 ## Accounting decisions
 
-1. Several OpenCode spans report
-   `cache_read` > `prompt` (e.g. prompt 136, cache_read 6912), confirming
-   the plugin's prompt count excludes cached tokens while Copilot's
-   (OpenAI-style) includes them. Both are stored as reported. The ingest path
-   does not try to reconcile them. Every aggregate
-   sums `storage.uncachedInputSQL`: Copilot/Codex input minus cache tokens
-   (clamped at 0), and OpenCode/Claude Code as stored. `InputTokens` is the
+1. Copilot, Codex, and OpenCode 2.x report the prompt count including cached
+   tokens (OpenAI-style); Claude Code reports it without. All are stored as
+   reported, and the ingest path does not reconcile them. Every aggregate
+   sums `storage.uncachedInputSQL`: Copilot/Codex/OpenCode input minus cache
+   tokens (clamped at 0), and Claude Code as stored. Migration 0012 rewrote
+   OpenCode 1.x plugin rows, which excluded cache from input and reasoning
+   from output, into the inclusive form so their canonical values did not
+   change. `InputTokens` is the
    uncached prompt under one convention everywhere, `TotalTokens` no longer
    double-counts Copilot cache, and the cache hit rate
    (`storage.CacheHitRate`) is a single formula
@@ -348,16 +355,18 @@ Claude Code use the log events described above; Codex spans are rejected.
    no `Generation` field and is ignored.
 6. `github.copilot.git.repository` and `.commit_sha` were not observed
    despite the client documentation. Map them when present, otherwise store nil.
-7. Content attributes are present in captured payloads from both
-   sources. Normalizers whitelist attributes; content keys are
-   never read or stored.
+7. Content attributes are present in captured Copilot spans; OpenCode 2.x
+   spans carry none, but its log details can contain the prompt. Normalizers
+   whitelist attributes; content keys are never read or stored.
 8. Copilot uses milliseconds for `copilot_chat.time_to_first_token` and seconds
    for `gen_ai.response.time_to_first_chunk`. Span start/end is the
    only duration source for `Generation`.
-9. Copilot and Codex reasoning are subsets of output. Display logic subtracts
-   reasoning from their output in every aggregate and single-record response,
-   while preserving raw storage. OpenCode remains passthrough because its
-   output and reasoning fields are separate buckets.
+9. Copilot, Codex, and OpenCode reasoning are subsets of output. Display
+   logic subtracts reported reasoning from their output in every aggregate and
+   single-record response, while preserving raw storage. OpenCode 2.x does not
+   report reasoning, so its output stays whole and its reasoning bucket is
+   empty; totals are still correct. Claude Code remains passthrough because
+   its output and reasoning fields are separate buckets.
 
 ## Fixture provenance
 
@@ -369,11 +378,10 @@ Claude Code use the log events described above; Codex spans are rejected.
 | `testdata/copilot/traces-invoke-agent.json` | `invoke_agent` ×2 + root `chat` + `execute_tool runSubagent` + `github.copilot.git.branch` |
 | `testdata/copilot/metrics.json` | one metrics batch (`copilot_chat` histograms/sums) |
 | `testdata/copilot/logs.json` | events incl. `gen_ai.client.inference.operation.details` |
-| `testdata/opencode/traces-llm.json` + `.pb` | plain single-turn (`cache_read=64`) |
-| `testdata/opencode/traces-llm-nocache.json` | single turn, no cache |
-| `testdata/opencode/traces-llm-multiturn.json` | multi-turn, `cache_read=3520`, `finish_reason=tool-calls` |
-| `testdata/opencode/logs.json` | `session.created`, `user_prompt`, `api_request`, `session.idle` |
-| `testdata/opencode/metrics.json` | one metrics batch (all `opencode.*` metrics) |
+| `testdata/opencode/traces-steps.json` + `.pb` | Claude Haiku via OpenRouter: tool call then answer (2 `SessionStep.attempt`, cache read + write), title generation; trimmed to session-step spans; `.pb` is the same payload re-encoded as protobuf |
+| `testdata/opencode/traces-nocache.json` | GPT mini via OpenRouter: first attempt with zero cache, follow-up with `cache_read=8192`; trimmed like above |
+| `testdata/opencode/traces-reasoning.json` | Claude Haiku `#high` via OpenRouter: one attempt whose output includes 331 reasoning tokens; trimmed like above |
+| `testdata/opencode/logs.json` | CLI `cli starting` log record, details redacted |
 | `testdata/codex/logs-sse-events.json` | two real terminal response logs, including nonzero cache + reasoning |
 | `testdata/codex/logs-other.json` | one `codex.user_prompt` and one `codex.tool_result`, sensitive values redacted |
 | `testdata/codex/traces-codex.json` | one token-bearing `handle_responses` and one aggregate `session_task.turn` span |

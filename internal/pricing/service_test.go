@@ -96,13 +96,13 @@ func TestTokenArithmeticAndFreePrecedence(t *testing.T) {
 	for _, tc := range []struct {
 		source string
 		want   float64
-	}{{"codex", 136}, {"copilot", 136}, {"opencode", 176}} {
+	}{{"codex", 136}, {"copilot", 136}, {"opencode", 136}, {"claude-code", 176}} {
 		g := usage("x", "test")
 		g.Source = tc.source
 		g.CacheReadTokens = ptr(int64(20))
 		g.CacheCreationTokens = ptr(int64(10))
 		g.ReasoningTokens = ptr(int64(5))
-		// Codex and Copilot: 70 + 2 + 15 + 15*2 + 5*3 + 4 = 136.
+		// Inclusive sources: 70 + 2 + 15 + 15*2 + 5*3 + 4 = 136.
 		want := tc.want
 		if got := estimate(g, r); got == nil || *got != want {
 			t.Errorf("%s = %v want %g", tc.source, got, want)

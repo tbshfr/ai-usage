@@ -17,56 +17,42 @@ group them (for example `work` and `private`) to compare usage per group; see
 
 ## OpenCode
 
-OpenCode sends telemetry through the third-party
-[`@devtheops/opencode-plugin-otel`](https://github.com/devtheops/opencode-plugin-otel)
-plugin. Add it to `~/.config/opencode/opencode.json`:
+OpenCode 2.x exports OpenTelemetry natively; no plugin is needed. OpenCode 1.x
+and the `@devtheops/opencode-plugin-otel` plugin are no longer supported.
 
-```jsonc
-{
-  "plugin": [
-    [
-      "@devtheops/opencode-plugin-otel",
-      {
-        "enabled": true,
-        "endpoint": "http://127.0.0.1:4318",
-        "protocol": "http/protobuf",
-        "resourceAttributes": "deployment.environment=production",
-        "logsEnabled": false,
-        "disabledTraces": ["session", "tool"],
-      },
-    ],
-  ],
-}
-```
-
-For an authenticated remote receiver, change `endpoint` to its HTTPS origin
-and add:
-
-```jsonc
-"otlpHeaders": "{env:AI_USAGE_OTLP_HEADERS}"
-```
-
-Export the secret before starting OpenCode:
+Model calls run in OpenCode's background service, not in the terminal UI, so
+set the exporter environment on the service and restart it:
 
 ```sh
-export AI_USAGE_OTLP_HEADERS='Authorization=Bearer <token>'
+opencode service set env OTEL_EXPORTER_OTLP_ENDPOINT http://127.0.0.1:4318
+opencode service restart
 ```
 
-The plugin can also be configured without editing the JSON file:
+OpenCode stores these values in `~/.config/opencode/service.json` and passes
+them only to the service, so other OpenTelemetry clients on the machine do not
+pick them up. Variables exported in your shell, or set as a prefix on the
+`opencode` command, do not reach a service that is already running. For
+`opencode run --standalone`, set them in that process's environment instead.
+
+For an authenticated remote receiver, use its HTTPS origin and add the header:
 
 ```sh
-export OPENCODE_ENABLE_TELEMETRY=true
-export OPENCODE_OTLP_ENDPOINT=http://127.0.0.1:4318
-export OPENCODE_OTLP_PROTOCOL=http/protobuf
+opencode service set env OTEL_EXPORTER_OTLP_ENDPOINT https://usage.example.com
+opencode service set env OTEL_EXPORTER_OTLP_HEADERS 'Authorization=Bearer <token>'
+opencode service restart
 ```
 
-For gRPC, start `ai-usage` with `--otlp-grpc 127.0.0.1:4317`, set the endpoint
-to `http://127.0.0.1:4317`, and set the protocol to `grpc`.
+OpenCode always sends OTLP/HTTP JSON and ignores
+`OTEL_EXPORTER_OTLP_PROTOCOL`, so gRPC is not available. It also exports traces
+and logs for all of its internal work; neither `OTEL_LOGS_EXPORTER=none` nor
+per-signal endpoints turn that off. `ai-usage` stores one row per model call
+and counts the rest (a few hundred spans per session) as ignored on the Stats
+page. The log records include the
+CLI arguments, which can contain prompt text, and filesystem paths; `ai-usage`
+never stores them.
 
-The plugin may emit content-bearing span attributes. `ai-usage` only reads its
-usage-field allowlist and never stores those attributes. Leave optional prompt
-capture disabled. Reported costs take priority; missing costs can use the local
-pricing fallback.
+Reported costs take priority; missing costs can use the local pricing
+fallback.
 
 Verify after an OpenCode request:
 

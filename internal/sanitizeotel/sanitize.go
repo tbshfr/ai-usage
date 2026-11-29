@@ -29,6 +29,7 @@ var sensitiveKeys = map[string]struct{}{
 	"gen_ai.output.messages":         {},
 	"gen_ai.system_instructions":     {},
 	"gen_ai.tool.call.arguments":     {},
+	"gen_ai.tool.call.id":            {},
 	"gen_ai.tool.call.result":        {},
 	"gen_ai.tool.definitions":        {},
 	"host.name":                      {},
@@ -102,8 +103,34 @@ func Logs(ld plog.Logs) {
 				if (name == "codex.user_prompt" || name == "codex.tool_result") && record.Body().Type() != pcommon.ValueTypeEmpty {
 					record.Body().SetStr(Redacted)
 				}
+				structuredBody(record.Body())
 			}
 		}
+	}
+}
+
+// structuredBody redacts structured log bodies. Plain string bodies are kept:
+// the supported sources use them for event names and short messages. Array
+// bodies are [message, details...] (opencode v2's details carry CLI
+// arguments, including the prompt, and filesystem paths), so only a leading
+// string message survives. Map and bytes bodies have no message slot.
+func structuredBody(body pcommon.Value) {
+	switch body.Type() {
+	case pcommon.ValueTypeSlice:
+		values := body.Slice()
+		for i := 0; i < values.Len(); i++ {
+			if i == 0 && values.At(i).Type() == pcommon.ValueTypeStr {
+				continue
+			}
+			values.At(i).SetStr(Redacted)
+		}
+	case pcommon.ValueTypeMap:
+		body.Map().Range(func(_ string, v pcommon.Value) bool {
+			v.SetStr(Redacted)
+			return true
+		})
+	case pcommon.ValueTypeBytes:
+		body.SetStr(Redacted)
 	}
 }
 

@@ -22,10 +22,10 @@ var traceFixtures = []struct{ file, ctype string }{
 	{"../../testdata/copilot/traces-chat-tools.json", "application/json"},
 	{"../../testdata/copilot/traces-legacy-reasoning.json", "application/json"},
 	{"../../testdata/copilot/traces-invoke-agent.json", "application/json"},
-	{"../../testdata/opencode/traces-llm.json", "application/json"},
-	{"../../testdata/opencode/traces-llm.pb", "application/x-protobuf"},
-	{"../../testdata/opencode/traces-llm-nocache.json", "application/json"},
-	{"../../testdata/opencode/traces-llm-multiturn.json", "application/json"},
+	{"../../testdata/opencode/traces-steps.json", "application/json"},
+	{"../../testdata/opencode/traces-steps.pb", "application/x-protobuf"},
+	{"../../testdata/opencode/traces-nocache.json", "application/json"},
+	{"../../testdata/opencode/traces-reasoning.json", "application/json"},
 }
 
 // expectedGenerationSpans walks the fixtures with pdata and counts the
@@ -57,8 +57,7 @@ func expectedGenerationSpans(t *testing.T, file string) map[string]string {
 						out[span.TraceID().String()+"|"+span.SpanID().String()] = source
 					}
 				case "opencode":
-					kind, _ := span.Attributes().Get("openinference.span.kind")
-					if kind.Str() == "LLM" || span.Name() == "opencode.llm" {
+					if _, ok := span.Attributes().Get("gen_ai.usage.input_tokens"); ok && span.Name() == "SessionStep.attempt" {
 						out[span.TraceID().String()+"|"+span.SpanID().String()] = source
 					}
 				}
@@ -117,7 +116,6 @@ func TestEndToEndHTTP(t *testing.T) {
 	// non-trace signals must never produce rows
 	for _, f := range []struct{ file, path, ctype string }{
 		{"../../testdata/copilot/metrics.json", "/v1/metrics", "application/json"},
-		{"../../testdata/opencode/metrics.json", "/v1/metrics", "application/json"},
 		{"../../testdata/copilot/logs.json", "/v1/logs", "application/json"},
 		{"../../testdata/opencode/logs.json", "/v1/logs", "application/json"},
 		{"../../testdata/codex/logs-other.json", "/v1/logs", "application/json"},

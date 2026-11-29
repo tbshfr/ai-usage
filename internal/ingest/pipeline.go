@@ -113,9 +113,11 @@ type Stats struct {
 	Normalized   uint64
 	Stored       uint64
 	Deduplicated uint64
-	Rejected     uint64
+	// Rejected counts spans no source normalizer recognizes.
+	Rejected uint64
 	// IgnoredNotUsed counts records that arrived and were healthy but can
-	// never become generations: unsupported/non-terminal log records and
+	// never become generations: a known source's non-usage spans (agent,
+	// tool, and internal spans), unsupported/non-terminal log records, and
 	// metric datapoints (aggregates that would double count tokens already
 	// captured by a source's authoritative signal). Not an error/rejection.
 	IgnoredNotUsed      uint64
@@ -505,8 +507,8 @@ func (p *Pipeline) ConsumeTraces(ctx context.Context, td ptrace.Traces) error {
 					continue
 				}
 				if !ok {
-					p.rejected.Add(1)
-					p.bumpReason(ReasonKindRejected, ReasonNotGeneration, 1)
+					p.ignored.Add(1)
+					p.bumpReason(ReasonKindIgnored, ReasonNotGeneration, 1)
 					continue
 				}
 				p.normalized.Add(1)

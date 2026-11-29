@@ -100,3 +100,62 @@ func TestClaudeLogsRedactIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestArrayLogBodyKeepsOnlyMessage(t *testing.T) {
+	logs := plog.NewLogs()
+	record := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
+	values := record.Body().SetEmptySlice()
+	values.AppendEmpty().SetStr("cli starting")
+	values.AppendEmpty().SetStr(`{"args":["run","secret prompt"]}`)
+	Logs(logs)
+	if got := values.At(0).Str(); got != "cli starting" {
+		t.Errorf("message = %q", got)
+	}
+	if got := values.At(1).Str(); got != Redacted {
+		t.Errorf("details = %q", got)
+	}
+}
+
+func TestStructuredLogBodiesRedactDetails(t *testing.T) {
+	logs := plog.NewLogs()
+	records := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
+
+	nested := records.AppendEmpty().Body().SetEmptySlice()
+	nested.AppendEmpty().SetEmptyMap().PutStr("args", "secret prompt")
+	nested.AppendEmpty().SetStr("secret detail")
+
+	kv := records.AppendEmpty().Body().SetEmptyMap()
+	kv.PutStr("cwd", "/secret/path")
+	kv.PutEmptySlice("args").AppendEmpty().SetStr("secret prompt")
+
+	records.AppendEmpty().Body().SetEmptyBytes().FromRaw([]byte("secret bytes"))
+	records.AppendEmpty().Body().SetStr("claude_code.api_request")
+
+	Logs(logs)
+	encoded, err := (&plog.JSONMarshaler{}).MarshalLogs(logs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(encoded)
+	for _, secret := range []string{"secret prompt", "secret detail", "/secret/path", "c2VjcmV0IGJ5dGVz"} {
+		if strings.Contains(text, secret) {
+			t.Errorf("sanitized output still contains %q", secret)
+		}
+	}
+	if got, _ := kv.Get("cwd"); got.Str() != Redacted {
+		t.Errorf("map body value = %q", got.Str())
+	}
+	if got := records.At(3).Body().Str(); got != "claude_code.api_request" {
+		t.Errorf("string body = %q, want kept", got)
+	}
+}
+
+func TestToolCallIDRedacted(t *testing.T) {
+	traces := ptrace.NewTraces()
+	span := traces.ResourceSpans().AppendEmpty().ScopeSpans().AppendEmpty().Spans().AppendEmpty()
+	span.Attributes().PutStr("gen_ai.tool.call.id", "toolu_secret")
+	Traces(traces)
+	if got, _ := span.Attributes().Get("gen_ai.tool.call.id"); got.Str() != Redacted {
+		t.Errorf("gen_ai.tool.call.id = %q", got.Str())
+	}
+}

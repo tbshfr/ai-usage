@@ -72,7 +72,7 @@ func TestDashboardPageRenders(t *testing.T) {
 		"OpenCode", "VS Code Copilot",
 		staticURL("vendor/htmx.min.js"),
 		staticURL("vendor/hx-sse.min.js"),
-		"Today", "Last 7 days", "Last 30 days", "All time",
+		"Last 24 hours", "tokens in the last 24h", "Last 7 days", "Last 30 days", "All time",
 		"hit 16.8%",
 		"3,682",       // all-time total tokens (copilot cache and reasoning counted once)
 		"20 requests", // all-time requests
@@ -95,7 +95,11 @@ func TestDashboardRollingPeriodModes(t *testing.T) {
 		t.Fatalf("status %d", status)
 	}
 	wantContains(t, body, `name="period_mode" value="rolling" checked`)
-	wantContains(t, body, `<span class="stat-label">Last 7 days</span>`, `<span class="stat-label">Last 30 days</span>`)
+	wantContains(t, body, `<span class="stat-label">Last 24 hours</span>`, `<span class="stat-label">Last 7 days</span>`, `<span class="stat-label">Last 30 days</span>`)
+	wantNotContains(t, body, `<span class="stat-label">Today</span>`, "tokens today")
+
+	_, body = get(t, srv.URL+"/fragments/period-detail?period=today&period_mode=rolling")
+	wantContains(t, body, "Last 24 hours &mdash; details")
 }
 
 func TestDashboardCalendarPeriodMode(t *testing.T) {
@@ -106,7 +110,55 @@ func TestDashboardCalendarPeriodMode(t *testing.T) {
 		t.Fatalf("status %d", status)
 	}
 	wantContains(t, body, `name="period_mode" value="calendar" checked`)
-	wantContains(t, body, `<span class="stat-label">This week</span>`, `<span class="stat-label">This month</span>`)
+	// Calendar mode keeps the midnight-anchored day.
+	wantContains(t, body, `<span class="stat-label">Today</span>`, "tokens today", `<span class="stat-label">This week</span>`, `<span class="stat-label">This month</span>`)
+	wantNotContains(t, body, "Last 24 hours")
+
+	_, body = get(t, srv.URL+"/fragments/period-detail?period=today&period_mode=calendar")
+	wantContains(t, body, "Today &mdash; details")
+}
+
+func TestPeriodStartTodayRollingVsCalendar(t *testing.T) {
+	now := time.Date(2026, 3, 4, 1, 30, 0, 0, time.UTC)
+	from, label, ok := periodStart("today", now, periodModes{Rolling: true})
+	if !ok || label != "Last 24 hours" || !from.Equal(now.Add(-24*time.Hour)) {
+		t.Errorf("rolling today = %v %q %v", from, label, ok)
+	}
+	from, label, ok = periodStart("today", now, periodModes{})
+	if !ok || label != "Today" || !from.Equal(time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("calendar today = %v %q %v", from, label, ok)
+	}
+}
+
+func TestParseFilterDefaultsToRolling24h(t *testing.T) {
+	for _, rng := range []string{"", "24h", "today"} {
+		req := httptest.NewRequest(http.MethodGet, "/trends?range="+rng, nil)
+		before := time.Now().UTC().Add(-24 * time.Hour)
+		f, u, err := parseFilter(req)
+		after := time.Now().UTC().Add(-24 * time.Hour)
+		if err != nil {
+			t.Fatalf("range %q: %v", rng, err)
+		}
+		if f.From.Before(before) || f.From.After(after) || !f.To.IsZero() {
+			t.Errorf("range %q: from %v, want now-24h", rng, f.From)
+		}
+		if rng != "" && u.Range != "24h" {
+			t.Errorf("range %q: normalized to %q, want 24h", rng, u.Range)
+		}
+	}
+}
+
+func TestPresetsShow24hPill(t *testing.T) {
+	srv := newServer(t)
+	defer srv.Close()
+	for _, path := range []string{"/trends", "/breakdowns", "/sessions", "/trends?range=today"} {
+		status, body := get(t, srv.URL+path)
+		if status != http.StatusOK {
+			t.Fatalf("%s: status %d", path, status)
+		}
+		wantContains(t, body, `data-label="24h" class="active">24h</a>`)
+		wantNotContains(t, body, `>Today</a>`)
+	}
 }
 
 func TestTrendsModelLeaderboardMetricsAndFragment(t *testing.T) {
@@ -299,9 +351,12 @@ func TestTrendsPageAndFragment(t *testing.T) {
 	_, body = get(t, srv.URL+"/trends?"+fullRangeQuery+"&bucket=hour")
 	wantContains(t, body, `value="hour" checked`, `id="bucket-form"`)
 
-	// today is always past the fixed seed dates
-	_, body = get(t, srv.URL+"/fragments/trends?range=today")
-	wantContains(t, body, "No usage in this range.")
+	// the last 24h are always past the fixed seed dates; "today" is the
+	// legacy alias for the same rolling window
+	for _, rng := range []string{"24h", "today"} {
+		_, body = get(t, srv.URL+"/fragments/trends?range="+rng)
+		wantContains(t, body, "No usage in this range.")
+	}
 
 	status, _ = get(t, srv.URL+"/trends?range=nonsense")
 	if status != http.StatusBadRequest {

@@ -4,7 +4,7 @@
   <button class="stat-card{{if .Hero}} hero{{end}}" hx-get="/fragments/period-detail?period={{.Period}}" hx-target="#period-detail" hx-include="#filter-bar" title="Show details">
     <div class="stat-top"><span class="stat-label">{{.Label}}</span><svg class="stat-arrow icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></div>
     <div class="stat-mid">{{commas .S.TotalTokens}}</div>
-    <div class="stat-unit muted">{{if .Since}}tokens since {{utcDate .Since}}{{else if .Hero}}tokens today{{else}}tokens{{end}}</div>
+    <div class="stat-unit muted">{{if .Since}}tokens since {{utcDate .Since}}{{else if .Unit}}{{.Unit}}{{else}}tokens{{end}}</div>
     <div class="stat-foot">
       <span class="badge badge-cache" title="Cache hit rate">hit {{pct .S.CacheHitRate}}</span>
       <span class="muted">{{commas .S.Requests}} requests</span>

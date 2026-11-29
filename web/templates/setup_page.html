@@ -37,13 +37,9 @@
   <p class="muted">Keep <code>log_user_prompt = false</code>. Codex exports asynchronously in batches, which may only flush at shutdown.</p>
 {{else if eq .Setup.Agent "opencode"}}
   <h3>OpenCode</h3>
-  <p>OpenCode exports telemetry through the third-party <a href="https://github.com/devtheops/opencode-plugin-otel" rel="noopener noreferrer" target="_blank"><code>@devtheops/opencode-plugin-otel</code></a> plugin. Add it to <code>~/.config/opencode/opencode.json</code>:</p>
-  {{template "setup-snippet" "opencode-config"}}
-  <div data-auth hidden>
-    <p>Export the header before starting OpenCode:</p>
-    {{template "setup-snippet" "opencode-token"}}
-  </div>
-  <p class="muted">Leave optional prompt capture disabled. The plugin may emit content-bearing span attributes; <code>ai-usage</code> reads only its usage-field allowlist and never stores them. Reported costs take priority.</p>
+  <p>OpenCode 2.x exports OpenTelemetry natively. Model calls run in its background service, so set the exporter environment on the service and restart it:</p>
+  {{template "setup-snippet" "opencode-service"}}
+  <p class="muted">The values are stored in <code>~/.config/opencode/service.json</code> and reach only the service, not your shell or other OpenTelemetry clients. Shell exports do not reach a service that is already running. OpenCode always sends OTLP/HTTP JSON (no gRPC) and also exports internal spans and logs, which show as ignored on the Stats page. OpenCode 1.x and its plugin are no longer supported. Reported costs take priority.</p>
 {{else if eq .Setup.Agent "copilot"}}
   <h3>VS Code GitHub Copilot</h3>
   <p>Copilot Chat has native OpenTelemetry support. Add this to the VS Code user <code>settings.json</code>:</p>
@@ -82,26 +78,9 @@ exporter = { otlp-http = {
   headers = { "authorization" = "Bearer ${AI_USAGE_OTLP_TOKEN}" }</span>
 } }</code></pre>
 {{- else if eq . "codex-token"}}<pre><code>export AI_USAGE_OTLP_TOKEN='&lt;token&gt;'</code></pre>
-{{- else if eq . "opencode-config"}}<pre><code>{
-  "plugin": [
-    [
-      "@devtheops/opencode-plugin-otel",
-      {
-        "enabled": true,
-        "endpoint": "<span data-endpoint>http://127.0.0.1:4318</span>",
-        "protocol": "http/protobuf",<span data-auth hidden>
-        "otlpHeaders": "{env:AI_USAGE_OTLP_HEADERS}",</span>
-        "resourceAttributes": "deployment.environment=production",
-        "logsEnabled": false,
-        "disabledTraces": [
-          "session",
-          "tool"
-        ]
-      }
-    ]
-  ]
-}</code></pre>
-{{- else if eq . "opencode-token"}}<pre><code>export AI_USAGE_OTLP_HEADERS='Authorization=Bearer &lt;token&gt;'</code></pre>
+{{- else if eq . "opencode-service"}}<pre><code>opencode service set env OTEL_EXPORTER_OTLP_ENDPOINT '<span data-endpoint>http://127.0.0.1:4318</span>'<span data-auth hidden>
+opencode service set env OTEL_EXPORTER_OTLP_HEADERS 'Authorization=Bearer &lt;token&gt;'</span>
+opencode service restart</code></pre>
 {{- else if eq . "copilot-settings"}}<pre><code>{
   "github.copilot.chat.otel.enabled": true,<span data-auth hidden>
   "github.copilot.chat.otel.headers": { "Authorization": "Bearer &lt;token&gt;" },</span>

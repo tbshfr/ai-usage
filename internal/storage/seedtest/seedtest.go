@@ -14,7 +14,7 @@ import (
 
 // Rows returns a fixed mix of ~20 generations (computed by hand):
 //   - copilot rows (cost NULL, various models, one legacy-reasoning row)
-//   - opencode rows (cost set, cache_creation set)
+//   - opencode rows (cost set, cache_creation set and included in input)
 //   - a multi-round trace (c8/c9 share a trace id)
 //   - one sparse row (only input tokens: c4) and one token-less row (c11)
 //   - rows across a month boundary (jan31/feb01, feb28/mar01) and a leap day
@@ -46,13 +46,13 @@ func Rows(t *testing.T) []normalize.Generation {
 		{id: "c8", source: "copilot", provider: "github", model: "gpt-4.1", day: "2026-03-02", in: IP(20), out: IP(10)},
 		{id: "c9", source: "copilot", provider: "github", model: "gpt-4.1", day: "2026-03-02", in: IP(5), out: IP(5)},
 		{id: "c10", source: "copilot", provider: "github", model: "gpt-5.6-luna", day: "2024-02-29", in: IP(1000), out: IP(500)},
-		{id: "o1", source: "opencode", provider: "anthropic", model: "claude-haiku-4-5-20251001", day: "2026-01-31", in: IP(10), out: IP(20), cacheCreate: IP(5), cost: FP(0.10)},
-		{id: "o2", source: "opencode", provider: "anthropic", model: "claude-haiku-4-5-20251001", day: "2026-02-01", in: IP(11), out: IP(22), cacheCreate: IP(6), cost: FP(0.20)},
-		{id: "o3", source: "opencode", provider: "anthropic", model: "claude-haiku-4-5-20251001", day: "2026-02-01", in: IP(12), out: IP(24), cacheCreate: IP(7), cost: FP(0.30)},
-		{id: "o4", source: "opencode", provider: "anthropic", model: "claude-haiku-4-5-20251001", day: "2026-02-28", in: IP(13), out: IP(26), cacheCreate: IP(8), cost: FP(0.40)},
-		{id: "o5", source: "opencode", provider: "anthropic", model: "claude-haiku-4-5-20251001", day: "2026-03-01", in: IP(14), out: IP(28), cacheCreate: IP(9), cost: FP(0.50)},
-		{id: "o6", source: "opencode", provider: "anthropic", model: "claude-haiku-4-5-20251001", day: "2026-03-02", in: IP(15), out: IP(30), cacheCreate: IP(10), cost: FP(0.60)},
-		{id: "o7", source: "opencode", provider: "anthropic", model: "claude-haiku-4-5-20251001", day: "2024-02-29", in: IP(16), out: IP(32), cacheCreate: IP(11), cost: FP(0.70)},
+		{id: "o1", source: "opencode", provider: "anthropic", model: "claude-haiku-4-5-20251001", day: "2026-01-31", in: IP(15), out: IP(20), cacheCreate: IP(5), cost: FP(0.10)},
+		{id: "o2", source: "opencode", provider: "anthropic", model: "claude-haiku-4-5-20251001", day: "2026-02-01", in: IP(17), out: IP(22), cacheCreate: IP(6), cost: FP(0.20)},
+		{id: "o3", source: "opencode", provider: "anthropic", model: "claude-haiku-4-5-20251001", day: "2026-02-01", in: IP(19), out: IP(24), cacheCreate: IP(7), cost: FP(0.30)},
+		{id: "o4", source: "opencode", provider: "anthropic", model: "claude-haiku-4-5-20251001", day: "2026-02-28", in: IP(21), out: IP(26), cacheCreate: IP(8), cost: FP(0.40)},
+		{id: "o5", source: "opencode", provider: "anthropic", model: "claude-haiku-4-5-20251001", day: "2026-03-01", in: IP(23), out: IP(28), cacheCreate: IP(9), cost: FP(0.50)},
+		{id: "o6", source: "opencode", provider: "anthropic", model: "claude-haiku-4-5-20251001", day: "2026-03-02", in: IP(25), out: IP(30), cacheCreate: IP(10), cost: FP(0.60)},
+		{id: "o7", source: "opencode", provider: "anthropic", model: "claude-haiku-4-5-20251001", day: "2024-02-29", in: IP(27), out: IP(32), cacheCreate: IP(11), cost: FP(0.70)},
 		{id: "c11", source: "copilot", provider: "github", model: "gpt-4.1", day: "2026-02-28"},
 		{id: "o8", source: "opencode", provider: "anthropic", model: "claude-haiku-4-5-20251001", day: "2026-01-31", in: IP(1), out: IP(2), cost: FP(0.05)},
 		{id: "c12", source: "copilot", provider: "github", model: "gpt-5.6-luna", day: "2026-03-01", in: IP(40), out: IP(80), cacheRead: IP(10)},

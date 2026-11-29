@@ -54,7 +54,7 @@ func TestPipelineNotifiesHubOnStoredBatch(t *testing.T) {
 	wakes := 0
 	pipeline.AfterCommit = func() { wakes++ }
 
-	data, err := os.ReadFile("../../testdata/opencode/traces-llm.json")
+	data, err := os.ReadFile("../../testdata/opencode/traces-steps.json")
 	if err != nil {
 		t.Fatal(err)
 	}

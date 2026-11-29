@@ -423,8 +423,9 @@ function setupDefaultEndpoint() {
 
 function applySetupReceiver(form) {
   const endpoint = form.endpoint.value.trim().replace(/\/+$/, '') || setupDefaultEndpoint();
-  // Percent-encode string delimiters so copied JSON, TOML, and Lua stay data.
-  const quotedEndpoint = endpoint.replace(/["\\\u0000-\u0020\u007f]/g, encodeURIComponent);
+  // Percent-encode string delimiters so copied JSON, TOML, Lua, and
+  // single-quoted shell stay data.
+  const quotedEndpoint = endpoint.replace(/["'\\\u0000-\u0020\u007f]/g, encodeURIComponent);
   for (const el of document.querySelectorAll('[data-endpoint]')) el.textContent = quotedEndpoint;
   for (const el of document.querySelectorAll('[data-auth]')) el.hidden = !form.auth.checked;
 }

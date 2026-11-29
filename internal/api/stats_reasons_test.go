@@ -80,7 +80,7 @@ func TestStatsReasonsEndpointSkipsZeroCounts(t *testing.T) {
 	// and the dashboard, which both skip n == 0.
 	if err := storage.UpsertDailyReasons(context.Background(), db, "2026-08-03", []storage.ReasonStat{
 		{Kind: "rejected", Reason: "no_source", Count: 5},
-		{Kind: "rejected", Reason: "not_a_generation", Count: 0},
+		{Kind: "ignored", Reason: "not_a_generation", Count: 0},
 	}); err != nil {
 		t.Fatal(err)
 	}

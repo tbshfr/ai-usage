@@ -30,8 +30,8 @@ func TestReceiverAcceptsFixtures(t *testing.T) {
 		ctype string
 	}{
 		{"copilot json traces", "/v1/traces", "../../testdata/copilot/traces-chat-simple.json", "application/json"},
-		{"opencode json traces", "/v1/traces", "../../testdata/opencode/traces-llm.json", "application/json"},
-		{"opencode pb traces", "/v1/traces", "../../testdata/opencode/traces-llm.pb", "application/x-protobuf"},
+		{"opencode json traces", "/v1/traces", "../../testdata/opencode/traces-steps.json", "application/json"},
+		{"opencode pb traces", "/v1/traces", "../../testdata/opencode/traces-steps.pb", "application/x-protobuf"},
 		{"copilot metrics", "/v1/metrics", "../../testdata/copilot/metrics.json", "application/json"},
 		{"opencode logs", "/v1/logs", "../../testdata/opencode/logs.json", "application/json"},
 	}
@@ -59,7 +59,7 @@ func TestReceiverBearerToken(t *testing.T) {
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 
-	body, err := os.ReadFile("../../testdata/opencode/traces-llm.json")
+	body, err := os.ReadFile("../../testdata/opencode/traces-steps.json")
 	if err != nil {
 		t.Fatal(err)
 	}

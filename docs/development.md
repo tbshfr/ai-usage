@@ -47,12 +47,13 @@ OTLP receiver -> source normalizer -> SQLite -> dashboard and JSON API
 - Stable source identifiers produce deterministic record IDs. Retried exports
   merge newly reported fields without duplicating requests.
 - Missing token and cost fields remain `NULL`; an explicit zero remains zero.
-- Copilot and Codex input counts include cached tokens, while OpenCode and
-  Claude Code report uncached input separately. API and UI output convert them to the same
-  disjoint token buckets without changing raw stored values.
-- Copilot and Codex reasoning counts are included in their reported output;
-  OpenCode reports output and reasoning separately. Canonical totals and
-  estimated prices use each source's convention.
+- Copilot, Codex, and OpenCode input counts include cached tokens, while
+  Claude Code reports uncached input separately. API and UI output convert them
+  to the same disjoint token buckets without changing raw stored values.
+- Copilot, Codex, and OpenCode reasoning counts are included in their reported
+  output (OpenCode does not report the reasoning share); Claude Code reports
+  output and reasoning separately. Canonical totals and estimated prices use
+  each source's convention.
 - Raw OTLP payloads, prompt text, completions, tool data, and identity fields
   are never persisted or logged.
 - The project uses a pure-Go SQLite driver so release binaries do not depend on
@@ -163,8 +164,8 @@ Convert selected payloads into the appropriate `testdata` directory:
 ```sh
 go run ./cmd/sanitize traces /tmp/ai-usage-capture/copilot/traces-123.pb \
   > testdata/copilot/traces-chat-simple.json
-go run ./cmd/sanitize metrics /tmp/ai-usage-capture/opencode/metrics-123.pb \
-  > testdata/opencode/metrics.json
+go run ./cmd/sanitize traces /tmp/ai-usage-capture/opencode/traces-123.json \
+  > testdata/opencode/traces-steps.json
 go run ./cmd/sanitize logs /tmp/ai-usage-capture/codex/logs-123.json \
   > testdata/codex/logs-sse-events.json
 ```

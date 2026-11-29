@@ -562,7 +562,7 @@ func TestGenerationByID(t *testing.T) {
 	if g.Source != "opencode" || g.Provider != "anthropic" {
 		t.Errorf("source/provider = %q/%q", g.Source, g.Provider)
 	}
-	if g.InputTokens == nil || *g.InputTokens != 10 || g.OutputTokens == nil || *g.OutputTokens != 20 {
+	if g.InputTokens == nil || *g.InputTokens != 15 || g.OutputTokens == nil || *g.OutputTokens != 20 {
 		t.Errorf("tokens = %v/%v", g.InputTokens, g.OutputTokens)
 	}
 	if g.CacheCreationTokens == nil || *g.CacheCreationTokens != 5 {

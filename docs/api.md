@@ -77,11 +77,12 @@ Totals for the filter range, plus the filter echo.
 }
 ```
 
-`inputTokens` is the canonical uncached prompt: Copilot and Codex report
-prompt input including cached tokens, so cached parts are subtracted before
-aggregation (clamped at 0); OpenCode is stored uncached already. Copilot and
-Codex report reasoning as a subset of output; `outputTokens` excludes that
-subset so `outputTokens + reasoningTokens` never double-counts it. Raw reported
+`inputTokens` is the canonical uncached prompt: Copilot, Codex, and OpenCode
+report prompt input including cached tokens, so cached parts are subtracted
+before aggregation (clamped at 0); Claude Code is stored uncached already.
+Copilot, Codex, and OpenCode report reasoning as a subset of output;
+`outputTokens` excludes the reported reasoning so
+`outputTokens + reasoningTokens` never double-counts it. Raw reported
 values remain unchanged in SQLite.
 
 `cacheHitRate` is the fraction of prompt tokens served from cache:
@@ -195,7 +196,7 @@ Full records ordered by timestamp. `limit` defaults to 50, clamped to a
 max of 500; `offset` pages forward; `order` is `desc` (default, newest
 first) or `asc` (oldest first). `inputTokens` is the canonical uncached
 prompt, and `outputTokens` is the canonical output excluding reasoning tokens
-for Copilot and Codex (the same rules as the aggregates). Raw as-reported
+for Copilot, Codex, and OpenCode (the same rules as the aggregates). Raw as-reported
 values stay in the database.
 
 `/api/generations?limit=1`
@@ -255,10 +256,12 @@ restart. Use them to diagnose a client that is not appearing in the dashboard.
 }
 ```
 
-`rejected` counts spans that were detected as belonging to a source but
-could not become a generation (e.g. non-`chat` Copilot spans), or spans from
-an unknown source. `ignoredNotUsed` counts non-terminal/unsupported log records
-and metric datapoints. Codex `response.completed` logs are the exception: they
+`rejected` counts spans from an unknown source. `ignoredNotUsed` counts healthy
+records that never become generations: a known source's non-usage spans (e.g.
+non-`chat` Copilot spans, Codex spans, OpenCode's internal spans),
+non-terminal/unsupported log records, and metric datapoints. Before v0.4.0,
+those non-usage spans were counted as `rejected`; persisted days keep the old
+split. Codex `response.completed` logs are the exception: they
 are generation records. Both counters are part of the invariant
 `received == normalized + rejected + ignoredNotUsed + normalizationErrors`.
 
@@ -302,8 +305,8 @@ persisted rows.
 ]
 ```
 
-Kinds: `rejected` (spans that can never become records), `ignored` (unused log
-records and metric datapoints), `norm_error` (malformed generation spans/logs),
+Kinds: `rejected` (spans from an unknown source), `ignored` (non-usage spans,
+unused log records, and metric datapoints), `norm_error` (malformed generation spans/logs),
 `dedup` (duplicate records, broken down by source), and `http_reject`
 (authentication failures and malformed requests rejected before the pipeline,
 counted per request rather than per record). Today's row serves the

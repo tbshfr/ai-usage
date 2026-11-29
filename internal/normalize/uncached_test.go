@@ -44,20 +44,32 @@ func TestUncachedInput(t *testing.T) {
 		t.Errorf("copilot clamped uncached = %v, want 0", u)
 	}
 
-	// opencode's prompt count already excludes cache: passthrough.
-	o := Generation{
-		Source:              SourceOpenCode,
+	// opencode v2 also reports input including cache and output including
+	// reasoning.
+	o := g
+	o.Source = SourceOpenCode
+	o.CacheCreationTokens = i64(100)
+	if u := o.UncachedInput(); u == nil || *u != 100 {
+		t.Errorf("opencode uncached = %v, want 100", u)
+	}
+	if output := o.NonReasoningOutput(); output == nil || *output != 113 {
+		t.Errorf("opencode non-reasoning output = %v, want 113", output)
+	}
+
+	// Claude Code reports separate buckets: passthrough.
+	cc := Generation{
+		Source:              SourceClaudeCode,
 		InputTokens:         i64(136),
-		CacheReadTokens:     i64(6912), // telemetry.md Q1 anomaly
+		CacheReadTokens:     i64(6912),
 		CacheCreationTokens: i64(5),
+		OutputTokens:        i64(40),
+		ReasoningTokens:     i64(23),
 	}
-	if u := o.UncachedInput(); u == nil || *u != 136 {
-		t.Errorf("opencode uncached = %v, want 136", u)
+	if u := cc.UncachedInput(); u == nil || *u != 136 {
+		t.Errorf("claude-code uncached = %v, want 136", u)
 	}
-	o.OutputTokens = i64(40)
-	o.ReasoningTokens = i64(23)
-	if output := o.NonReasoningOutput(); output == nil || *output != 40 {
-		t.Errorf("opencode output = %v, want raw 40", output)
+	if output := cc.NonReasoningOutput(); output == nil || *output != 40 {
+		t.Errorf("claude-code output = %v, want raw 40", output)
 	}
 
 	// nil input stays nil.

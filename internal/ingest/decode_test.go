@@ -4,6 +4,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/tbshfr/ai-usage/internal/normalize"
+
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/pmetric"
@@ -211,52 +213,43 @@ func TestDecodeCopilotFixtures(t *testing.T) {
 }
 
 func TestDecodeOpenCodeFixtures(t *testing.T) {
-	t.Run("traces-llm-json", func(t *testing.T) {
-		td := decodeTraces(t, "../../testdata/opencode/traces-llm.json")
-		spans := allSpans(t, td)
-		var llm, session int
-		for _, s := range spans {
+	t.Run("traces-steps-json", func(t *testing.T) {
+		td := decodeTraces(t, "../../testdata/opencode/traces-steps.json")
+		var steps, streams int
+		for _, s := range allSpans(t, td) {
 			switch s.Name() {
-			case "opencode.llm":
-				llm++
-				if v, ok := s.Attributes().Get("openinference.span.kind"); !ok || v.Str() != "LLM" {
-					t.Error("opencode.llm span missing openinference.span.kind=LLM")
+			case "SessionStep.attempt":
+				steps++
+				for _, key := range []string{
+					"gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens",
+					"gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_creation.input_tokens",
+				} {
+					if _, ok := attrInt(t, s.Attributes(), key); !ok {
+						t.Errorf("SessionStep.attempt missing %s", key)
+					}
 				}
-				if _, ok := attrInt(t, s.Attributes(), "llm.token_count.prompt"); !ok {
-					t.Error("missing llm.token_count.prompt")
+				for _, key := range []string{"gen_ai.provider.name", "gen_ai.request.model", "gen_ai.agent.name", "session.id"} {
+					if v, ok := s.Attributes().Get(key); !ok || v.Str() == "" {
+						t.Errorf("SessionStep.attempt missing %s", key)
+					}
 				}
-				if _, ok := attrInt(t, s.Attributes(), "llm.token_count.completion"); !ok {
-					t.Error("missing llm.token_count.completion")
+				if v, ok := s.Attributes().Get("opencode.usage.cost_usd"); !ok || v.Type() != pcommon.ValueTypeDouble {
+					t.Error("SessionStep.attempt missing opencode.usage.cost_usd double")
 				}
-				if _, ok := attrInt(t, s.Attributes(), "llm.token_count.completion_details.reasoning"); !ok {
-					t.Error("missing llm.token_count.completion_details.reasoning")
+			case "LLM.stream":
+				streams++
+				if _, ok := s.Attributes().Get("gen_ai.usage.input_tokens"); ok {
+					t.Error("LLM.stream unexpectedly carries usage; the normalizer would double count")
 				}
-				if _, ok := attrInt(t, s.Attributes(), "llm.token_count.prompt_details.cache_read"); !ok {
-					t.Error("missing llm.token_count.prompt_details.cache_read")
-				}
-				if _, ok := attrInt(t, s.Attributes(), "llm.token_count.prompt_details.cache_write"); !ok {
-					t.Error("missing llm.token_count.prompt_details.cache_write")
-				}
-				if v, ok := s.Attributes().Get("llm.cost.total"); !ok || v.Type() != pcommon.ValueTypeDouble {
-					t.Error("missing llm.cost.total double")
-				}
-				if _, ok := s.Attributes().Get("session.id"); !ok {
-					t.Error("missing session.id")
-				}
-			case "opencode.session":
-				session++
 			}
 		}
-		if llm != 1 {
-			t.Errorf("want 1 opencode.llm span, got %d", llm)
-		}
-		if session != 1 {
-			t.Errorf("want 1 opencode.session span, got %d", session)
+		if steps != 2 || streams != 2 {
+			t.Errorf("steps=%d streams=%d, want 2/2", steps, streams)
 		}
 	})
 
-	t.Run("traces-llm-pb", func(t *testing.T) {
-		data, err := os.ReadFile("../../testdata/opencode/traces-llm.pb")
+	t.Run("traces-steps-pb", func(t *testing.T) {
+		data, err := os.ReadFile("../../testdata/opencode/traces-steps.pb")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -265,85 +258,20 @@ func TestDecodeOpenCodeFixtures(t *testing.T) {
 		if err != nil {
 			t.Fatalf("decode pb: %v", err)
 		}
-		if got := len(allSpans(t, td)); got != 2 {
-			t.Errorf("want 2 spans in pb fixture, got %d", got)
+		if got, want := len(allSpans(t, td)), len(allSpans(t, decodeTraces(t, "../../testdata/opencode/traces-steps.json"))); got != want {
+			t.Errorf("pb fixture has %d spans, JSON has %d", got, want)
 		}
 	})
 
-	t.Run("traces-llm-multiturn", func(t *testing.T) {
-		td := decodeTraces(t, "../../testdata/opencode/traces-llm-multiturn.json")
-		var found bool
-		for _, s := range allSpans(t, td) {
-			if s.Name() != "opencode.llm" {
-				continue
-			}
-			found = true
-			cacheRead, ok := attrInt(t, s.Attributes(), "llm.token_count.prompt_details.cache_read")
-			if !ok || cacheRead <= 0 {
-				t.Errorf("multi-turn fixture must show cache_read > 0, got %d", cacheRead)
-			}
-			if v, ok := s.Attributes().Get("llm.finish_reason"); ok && v.Str() != "tool-calls" {
-				t.Errorf("unexpected finish reason %q", v.Str())
-			}
-		}
-		if !found {
-			t.Error("fixture missing opencode.llm span")
-		}
-	})
-
-	t.Run("logs-api-request", func(t *testing.T) {
+	t.Run("logs-ignored", func(t *testing.T) {
 		ld := decodeLogs(t, "../../testdata/opencode/logs.json")
-		var apiRequests int
+		if ld.LogRecordCount() == 0 {
+			t.Fatal("logs fixture is empty")
+		}
 		for _, rl := range ld.ResourceLogs().All() {
-			for _, sl := range rl.ScopeLogs().All() {
-				for _, lr := range sl.LogRecords().All() {
-					if lr.Body().Str() != "api_request" {
-						continue
-					}
-					apiRequests++
-					for _, key := range []string{"input_tokens", "output_tokens", "reasoning_tokens", "cache_read_tokens", "cache_creation_tokens"} {
-						if _, ok := attrInt(t, lr.Attributes(), key); !ok {
-							t.Errorf("api_request missing %s", key)
-						}
-					}
-					if v, ok := lr.Attributes().Get("cost_usd"); !ok || v.Type() != pcommon.ValueTypeDouble {
-						t.Error("api_request missing cost_usd double")
-					}
-					if v, ok := lr.Attributes().Get("model"); !ok || v.Str() == "" {
-						t.Error("api_request missing model")
-					}
-				}
+			if source := normalize.DetectLogSource(rl.Resource().Attributes()); source != "" {
+				t.Errorf("opencode logs detected as %q, want ignored", source)
 			}
-		}
-		if apiRequests == 0 {
-			t.Error("logs fixture missing api_request events")
-		}
-	})
-
-	t.Run("metrics-token-usage", func(t *testing.T) {
-		md := decodeMetrics(t, "../../testdata/opencode/metrics.json")
-		var types pcommon.Map
-		for _, rm := range md.ResourceMetrics().All() {
-			for _, sm := range rm.ScopeMetrics().All() {
-				for _, m := range sm.Metrics().All() {
-					if m.Name() != "opencode.token.usage" {
-						continue
-					}
-					for d := 0; d < m.Sum().DataPoints().Len(); d++ {
-						types = m.Sum().DataPoints().At(d).Attributes()
-						if v, ok := types.Get("type"); ok {
-							switch v.Str() {
-							case "input", "output", "reasoning", "cacheRead", "cacheCreation":
-							default:
-								t.Errorf("unexpected token type %q", v.Str())
-							}
-						}
-					}
-				}
-			}
-		}
-		if types.Len() == 0 {
-			t.Error("metrics fixture missing opencode.token.usage data points")
 		}
 	})
 }
@@ -427,7 +355,9 @@ func TestFixturesRedacted(t *testing.T) {
 		"../../testdata/copilot/traces-chat-tools.json",
 		"../../testdata/copilot/traces-legacy-reasoning.json",
 		"../../testdata/copilot/traces-invoke-agent.json",
-		"../../testdata/opencode/traces-llm.json",
+		"../../testdata/opencode/traces-steps.json",
+		"../../testdata/opencode/traces-nocache.json",
+		"../../testdata/opencode/traces-reasoning.json",
 		"../../testdata/codex/traces-codex.json",
 	}
 	for _, path := range spanFixtures {

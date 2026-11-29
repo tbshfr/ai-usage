@@ -351,7 +351,6 @@ func TestNonTruthSignalsYieldZeroRows(t *testing.T) {
 	defer srv.Close()
 
 	for _, f := range []struct{ file, path string }{
-		{"../../testdata/opencode/metrics.json", "/v1/metrics"},
 		{"../../testdata/opencode/logs.json", "/v1/logs"},
 		{"../../testdata/copilot/metrics.json", "/v1/metrics"},
 		{"../../testdata/copilot/logs.json", "/v1/logs"},
@@ -457,7 +456,7 @@ func TestUndecodableBodyThenGoodBatch(t *testing.T) {
 	if status := post(t, srv.URL+"/v1/traces", "application/json", []byte("not json at all")); status != http.StatusBadRequest {
 		t.Fatalf("garbage body: status = %d, want 400", status)
 	}
-	body, err := os.ReadFile("../../testdata/opencode/traces-llm.json")
+	body, err := os.ReadFile("../../testdata/opencode/traces-steps.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +464,7 @@ func TestUndecodableBodyThenGoodBatch(t *testing.T) {
 		t.Fatalf("follow-up good batch: status = %d, want 200", status)
 	}
 	perSource := map[string]int{}
-	for _, source := range expectedGenerationSpans(t, "../../testdata/opencode/traces-llm.json") {
+	for _, source := range expectedGenerationSpans(t, "../../testdata/opencode/traces-steps.json") {
 		perSource[source]++
 	}
 	assertRowCounts(t, db, perSource)
@@ -521,8 +520,8 @@ func TestEmptyAndSparseBatches(t *testing.T) {
 		t.Errorf("rows = %d, want 0", count)
 	}
 	s := pipeline.Stats()
-	if s.Received != 1 || s.Rejected != 1 || s.Normalized != 0 {
-		t.Errorf("stats = %+v, want received=1 rejected=1 normalized=0", s)
+	if s.Received != 1 || s.IgnoredNotUsed != 1 || s.Normalized != 0 {
+		t.Errorf("stats = %+v, want received=1 ignored=1 normalized=0", s)
 	}
 }
 

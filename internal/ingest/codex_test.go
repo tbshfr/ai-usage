@@ -78,7 +78,7 @@ func TestCodexTraceAndMetricsRemainNonAuthoritative(t *testing.T) {
 		t.Fatal(err)
 	}
 	stats := pipeline.Stats()
-	if stats.Received != 3 || stats.Rejected != 2 || stats.IgnoredNotUsed != 1 || stats.Stored != 0 {
+	if stats.Received != 3 || stats.Rejected != 0 || stats.IgnoredNotUsed != 3 || stats.Stored != 0 {
 		t.Errorf("stats = %+v", stats)
 	}
 }

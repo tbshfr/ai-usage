@@ -47,7 +47,7 @@ func TestGRPCTracesIngestion(t *testing.T) {
 	defer conn.Close()
 	client := coltracepb.NewTraceServiceClient(conn)
 
-	req := protoTraceRequest(t, "../../testdata/opencode/traces-llm.json")
+	req := protoTraceRequest(t, "../../testdata/opencode/traces-reasoning.json")
 	if _, err := client.Export(ctx, req); err != nil {
 		t.Fatalf("grpc export: %v", err)
 	}
@@ -94,7 +94,7 @@ func TestGRPCTokenRequired(t *testing.T) {
 	}
 	defer conn.Close()
 	client := coltracepb.NewTraceServiceClient(conn)
-	req := protoTraceRequest(t, "../../testdata/opencode/traces-llm.json")
+	req := protoTraceRequest(t, "../../testdata/opencode/traces-reasoning.json")
 
 	if _, err := client.Export(ctx, req); status.Code(err) != codes.Unauthenticated {
 		t.Errorf("export without token: code = %v, want Unauthenticated", status.Code(err))

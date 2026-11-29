@@ -4,144 +4,173 @@ import (
 	"testing"
 )
 
-func TestFromOpenCodeSpanFixtures(t *testing.T) {
-	t.Run("traces-llm", func(t *testing.T) {
-		spans := loadSpans(t, "../../testdata/opencode/traces-llm.json")
-		var gens []Generation
-		var skipped int
-		for _, ns := range spans {
-			gen, ok, err := FromOpenCodeSpan(ns.resource, ns.span)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !ok {
-				skipped++ // opencode.session aggregate
-				continue
-			}
-			gens = append(gens, gen)
+func openCodeGens(t *testing.T, path string) (gens []Generation, skipped int) {
+	t.Helper()
+	for _, ns := range loadSpans(t, path) {
+		gen, ok, err := FromOpenCodeSpan(ns.resource, ns.span)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if skipped != 1 || len(gens) != 1 {
-			t.Fatalf("gens=%d skipped=%d, want 1/1", len(gens), skipped)
+		if !ok {
+			skipped++
+			continue
+		}
+		gens = append(gens, gen)
+	}
+	return gens, skipped
+}
+
+func TestFromOpenCodeSpanFixtures(t *testing.T) {
+	t.Run("traces-steps", func(t *testing.T) {
+		// Two model attempts (tool call, then answer); title generation,
+		// LLM.stream, and internal spans carry no usage.
+		gens, skipped := openCodeGens(t, "../../testdata/opencode/traces-steps.json")
+		if len(gens) != 2 || skipped != 14 {
+			t.Fatalf("gens=%d skipped=%d, want 2/14", len(gens), skipped)
 		}
 		gen := gens[0]
 		if gen.Source != SourceOpenCode || gen.ServiceName != "opencode" {
 			t.Errorf("source/service = %q/%q", gen.Source, gen.ServiceName)
 		}
-		if gen.Model != "z-ai/glm-5.3-flash" {
-			t.Errorf("model = %q", gen.Model)
+		if gen.Provider != "openrouter" || gen.Model != "~anthropic/claude-haiku-latest" {
+			t.Errorf("provider/model = %q/%q", gen.Provider, gen.Model)
 		}
-		if gen.Provider != "openrouter" {
-			t.Errorf("provider = %q", gen.Provider)
+		if gen.AgentName != "build" {
+			t.Errorf("agent = %q", gen.AgentName)
 		}
-		if gen.InputTokens == nil || *gen.InputTokens != 8212 {
+		if gen.ConversationID == "" || gen.ConversationID != gens[1].ConversationID {
+			t.Errorf("conversation = %q/%q, want shared session.id", gen.ConversationID, gens[1].ConversationID)
+		}
+		// Input as reported includes cache: 4 uncached + 1385 read + 12150 write.
+		if gen.InputTokens == nil || *gen.InputTokens != 13539 {
 			t.Errorf("input = %v", gen.InputTokens)
 		}
-		if gen.OutputTokens == nil || *gen.OutputTokens != 3 {
+		if u := gen.UncachedInput(); u == nil || *u != 4 {
+			t.Errorf("uncached input = %v, want 4", u)
+		}
+		if gen.OutputTokens == nil || *gen.OutputTokens != 111 {
 			t.Errorf("output = %v", gen.OutputTokens)
 		}
-		if gen.ReasoningTokens == nil || *gen.ReasoningTokens != 0 {
-			t.Errorf("reasoning = %v, want explicit 0", gen.ReasoningTokens)
+		if gen.CacheReadTokens == nil || *gen.CacheReadTokens != 1385 {
+			t.Errorf("cache_read = %v", gen.CacheReadTokens)
 		}
-		if gen.CacheReadTokens == nil || *gen.CacheReadTokens != 64 {
-			t.Errorf("cache_read = %v, want 64", gen.CacheReadTokens)
+		if gen.CacheCreationTokens == nil || *gen.CacheCreationTokens != 12150 {
+			t.Errorf("cache_write = %v", gen.CacheCreationTokens)
 		}
-		if gen.CacheCreationTokens == nil || *gen.CacheCreationTokens != 0 {
-			t.Errorf("cache_write = %v, want explicit 0", gen.CacheCreationTokens)
+		if gen.ReasoningTokens != nil {
+			t.Errorf("reasoning = %v, want nil (not exported)", *gen.ReasoningTokens)
 		}
-		if gen.Cost == nil || *gen.Cost != 0.00061761 {
-			t.Errorf("cost = %v, want 0.00061761 passthrough", gen.Cost)
+		if gen.Cost == nil || *gen.Cost != 0.0015885 {
+			t.Errorf("cost = %v, want 0.0015885 passthrough", gen.Cost)
 		}
 		if !gen.CostReportedByHarness || gen.CostSource != "harness" {
 			t.Errorf("cost provenance = %v/%q, want harness", gen.CostReportedByHarness, gen.CostSource)
 		}
-		if gen.ConversationID != "ses_fac3fa8eaffeoO6k1Mhzqggc1F" {
-			t.Errorf("conversation = %q", gen.ConversationID)
-		}
-		if gen.AgentName != "plan" {
-			t.Errorf("agent = %q", gen.AgentName)
-		}
-		if gen.Duration.Milliseconds() != 4495 {
-			t.Errorf("duration = %v, want 4495ms", gen.Duration)
+		if gen.Duration.Milliseconds() != 1626 {
+			t.Errorf("duration = %v, want 1626ms", gen.Duration)
 		}
 	})
 
-	t.Run("traces-llm-nocache", func(t *testing.T) {
-		for _, ns := range loadSpans(t, "../../testdata/opencode/traces-llm-nocache.json") {
-			gen, ok, err := FromOpenCodeSpan(ns.resource, ns.span)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !ok {
-				continue
-			}
-			if gen.CacheReadTokens == nil || *gen.CacheReadTokens != 0 {
-				t.Errorf("cache_read = %v, want explicit 0", gen.CacheReadTokens)
-			}
-			if gen.Cost == nil || *gen.Cost != 0.00062145 {
-				t.Errorf("cost = %v", gen.Cost)
-			}
-			if !gen.CostReportedByHarness || gen.CostSource != "harness" {
-				t.Errorf("fallback cost provenance = %v/%q, want harness", gen.CostReportedByHarness, gen.CostSource)
-			}
+	t.Run("traces-nocache", func(t *testing.T) {
+		gens, _ := openCodeGens(t, "../../testdata/opencode/traces-nocache.json")
+		if len(gens) != 2 {
+			t.Fatalf("gens = %d, want 2", len(gens))
+		}
+		first, second := gens[0], gens[1]
+		if first.CacheReadTokens == nil || *first.CacheReadTokens != 0 || first.CacheCreationTokens == nil || *first.CacheCreationTokens != 0 {
+			t.Errorf("cache = %v/%v, want explicit 0/0", first.CacheReadTokens, first.CacheCreationTokens)
+		}
+		if u := first.UncachedInput(); u == nil || *u != 8366 {
+			t.Errorf("uncached input = %v, want 8366", u)
+		}
+		if u := second.UncachedInput(); u == nil || *u != 284 {
+			t.Errorf("follow-up uncached input = %v, want 284 (8476 - 8192 cache read)", u)
 		}
 	})
 
-	t.Run("traces-llm-multiturn", func(t *testing.T) {
-		for _, ns := range loadSpans(t, "../../testdata/opencode/traces-llm-multiturn.json") {
-			gen, ok, err := FromOpenCodeSpan(ns.resource, ns.span)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !ok {
-				continue
-			}
-			if gen.CacheReadTokens == nil || *gen.CacheReadTokens != 3520 {
-				t.Errorf("cache_read = %v, want 3520", gen.CacheReadTokens)
-			}
-			if gen.ReasoningTokens == nil || *gen.ReasoningTokens != 23 {
-				t.Errorf("reasoning = %v, want 23", gen.ReasoningTokens)
-			}
-			if gen.OutputTokens == nil || *gen.OutputTokens != 40 {
-				t.Errorf("output = %v, want 40", gen.OutputTokens)
-			}
+	t.Run("traces-reasoning", func(t *testing.T) {
+		gens, _ := openCodeGens(t, "../../testdata/opencode/traces-reasoning.json")
+		if len(gens) != 1 {
+			t.Fatalf("gens = %d, want 1", len(gens))
+		}
+		// opencode recorded 230 text + 331 reasoning; OTel reports the sum.
+		gen := gens[0]
+		if gen.OutputTokens == nil || *gen.OutputTokens != 561 {
+			t.Errorf("output = %v, want 561", gen.OutputTokens)
+		}
+		if out := gen.NonReasoningOutput(); out == nil || *out != 561 {
+			t.Errorf("non-reasoning output = %v, want 561 while reasoning is unreported", out)
 		}
 	})
 
 	t.Run("pb-fixture-same-id", func(t *testing.T) {
-		jsonSpans := loadSpans(t, "../../testdata/opencode/traces-llm.json")
-		pbSpans := loadSpans(t, "../../testdata/opencode/traces-llm.pb")
-		jsonGen, ok, err := FromOpenCodeSpan(jsonSpans[0].resource, jsonSpans[0].span)
-		if err != nil || !ok {
-			t.Fatalf("json span: ok=%v err=%v", ok, err)
+		jsonGens, _ := openCodeGens(t, "../../testdata/opencode/traces-steps.json")
+		pbGens, _ := openCodeGens(t, "../../testdata/opencode/traces-steps.pb")
+		if len(jsonGens) != len(pbGens) || len(pbGens) == 0 {
+			t.Fatalf("json=%d pb=%d generations", len(jsonGens), len(pbGens))
 		}
-		pbGen, ok, err := FromOpenCodeSpan(pbSpans[0].resource, pbSpans[0].span)
-		if err != nil || !ok {
-			t.Fatalf("pb span: ok=%v err=%v", ok, err)
-		}
-		if jsonGen.ID != pbGen.ID {
-			t.Error("same span in JSON and protobuf encoding must produce identical dedup ID")
+		for i := range jsonGens {
+			if jsonGens[i].ID != pbGens[i].ID {
+				t.Error("same span in JSON and protobuf encoding must produce identical dedup ID")
+			}
 		}
 	})
 }
 
-func TestFromOpenCodeSpanProviderFallback(t *testing.T) {
+func TestFromOpenCodeSpanSkipsAttemptWithoutUsage(t *testing.T) {
 	ns := syntheticSpan(map[string]any{
-		"openinference.span.kind": "LLM",
-		"llm.system":              "anthropic",
-		"llm.model_name":          "claude-haiku-4.5",
+		"gen_ai.provider.name": "openrouter",
+		"gen_ai.request.model": "~anthropic/claude-haiku-latest",
+		"gen_ai.agent.name":    "build",
 	}, "opencode")
+	ns.span.SetName(openCodeStepSpan)
+	if _, ok, err := FromOpenCodeSpan(ns.resource, ns.span); ok || err != nil {
+		t.Fatalf("ok=%v err=%v, want skipped", ok, err)
+	}
+}
 
+func TestFromOpenCodeSpanUnreportedCost(t *testing.T) {
+	ns := syntheticSpan(map[string]any{
+		"gen_ai.provider.name":       "openrouter",
+		"gen_ai.request.model":       "z-ai/glm-5.3",
+		"gen_ai.usage.input_tokens":  100,
+		"gen_ai.usage.output_tokens": 10,
+	}, "opencode")
+	ns.span.SetName(openCodeStepSpan)
 	gen, ok, err := FromOpenCodeSpan(ns.resource, ns.span)
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
-	if gen.Provider != "anthropic" {
-		t.Errorf("provider = %q, want llm.system fallback", gen.Provider)
+	if gen.Cost != nil || gen.CostReportedByHarness || gen.CostSource != "" {
+		t.Errorf("unreported cost = %v/%v/%q, want unset", gen.Cost, gen.CostReportedByHarness, gen.CostSource)
 	}
-	if gen.Cost != nil {
-		t.Errorf("cost = %v, want nil when unreported", gen.Cost)
+	if gen.CacheReadTokens != nil {
+		t.Errorf("cache_read = %v, want nil when unreported", *gen.CacheReadTokens)
 	}
-	if gen.CostReportedByHarness || gen.CostSource != "" {
-		t.Errorf("unreported cost provenance = %v/%q, want unset", gen.CostReportedByHarness, gen.CostSource)
+}
+
+func TestFromOpenCodeSpanRejectsNonStringModel(t *testing.T) {
+	ns := syntheticSpan(map[string]any{
+		"gen_ai.provider.name":      "openrouter",
+		"gen_ai.request.model":      42,
+		"gen_ai.usage.input_tokens": 100,
+	}, "opencode")
+	ns.span.SetName(openCodeStepSpan)
+	if _, ok, err := FromOpenCodeSpan(ns.resource, ns.span); !ok || err == nil {
+		t.Fatalf("ok=%v err=%v, want generation error", ok, err)
+	}
+}
+
+func TestFromOpenCodeSpanIgnoresV1PluginSpan(t *testing.T) {
+	ns := syntheticSpan(map[string]any{
+		"openinference.span.kind":    "LLM",
+		"llm.system":                 "anthropic",
+		"llm.model_name":             "claude-haiku-4.5",
+		"llm.token_count.prompt":     10,
+		"llm.token_count.completion": 5,
+	}, "opencode")
+	ns.span.SetName("opencode.llm")
+	if _, ok, err := FromOpenCodeSpan(ns.resource, ns.span); ok || err != nil {
+		t.Fatalf("ok=%v err=%v, want ignored", ok, err)
 	}
 }

@@ -56,8 +56,12 @@ func (u uiFilter) setDims(q url.Values) {
 	}
 }
 
+// legacyTodayRange is the pre-rolling "today" range key, still accepted as
+// an alias for "24h" so bookmarks keep working.
+const legacyTodayRange = "today"
+
 var rangeKeys = []struct{ key, label string }{
-	{"today", "Today"},
+	{"24h", "24h"},
 	{"7d", "7d"},
 	{"30d", "30d"},
 	{"month", "This month"},
@@ -66,7 +70,8 @@ var rangeKeys = []struct{ key, label string }{
 
 // parseFilter reads range/source/provider/model plus the API's from/to
 // params. Explicit from/to win over the range preset. An empty range
-// defaults to today; "all" removes the time bound.
+// defaults to the rolling last 24 hours; "all" removes the time bound.
+// The legacy "today" key is an alias for "24h" so old links keep working.
 func parseFilter(r *http.Request) (storage.Filter, uiFilter, error) {
 	q := r.URL.Query()
 	u := uiFilter{
@@ -86,6 +91,9 @@ func parseFilter(r *http.Request) (storage.Filter, uiFilter, error) {
 			return storage.Filter{}, u, badRequest{fmt.Errorf("invalid ungrouped %q (want true or false)", value)}
 		}
 	}
+	if u.Range == legacyTodayRange {
+		u.Range = "24h"
+	}
 	f := u.dims(time.Time{}, time.Time{})
 	if f.Token != "" && f.Token != storage.TokenNone {
 		if id, err := strconv.ParseInt(f.Token, 10, 64); err != nil || id <= 0 {
@@ -103,8 +111,8 @@ func parseFilter(r *http.Request) (storage.Filter, uiFilter, error) {
 		now := time.Now().UTC()
 		switch u.Range {
 		case "all":
-		case "", "today":
-			f.From = startOfDay(now)
+		case "", "24h":
+			f.From = now.Add(-24 * time.Hour)
 		case "7d":
 			f.From = now.Add(-7 * 24 * time.Hour)
 		case "30d":
@@ -112,7 +120,7 @@ func parseFilter(r *http.Request) (storage.Filter, uiFilter, error) {
 		case "month":
 			f.From = startOfMonth(now)
 		default:
-			return f, u, badRequest{fmt.Errorf("invalid range %q (want today, 7d, 30d, month, or all)", u.Range)}
+			return f, u, badRequest{fmt.Errorf("invalid range %q (want 24h, 7d, 30d, month, or all)", u.Range)}
 		}
 	}
 	if !f.From.IsZero() && !f.To.IsZero() && f.To.Before(f.From) {
@@ -219,10 +227,10 @@ func presetViews(action string, u uiFilter) []presetView {
 	out := make([]presetView, 0, len(rangeKeys))
 	for _, k := range rangeKeys {
 		q := url.Values{}
-		// The today pill links to the bare action: an empty range already
-		// means today, so the default state keeps a canonical URL instead
-		// of growing a redundant ?range=today on first click.
-		if k.key != "today" {
+		// The 24h pill links to the bare action: an empty range already
+		// means the last 24 hours, so the default state keeps a canonical
+		// URL instead of growing a redundant ?range=24h on first click.
+		if k.key != "24h" {
 			q.Set("range", k.key)
 		}
 		u.setDims(q)
@@ -232,7 +240,7 @@ func presetViews(action string, u uiFilter) []presetView {
 		if u.RankBy != "" {
 			q.Set("rank_by", u.RankBy)
 		}
-		active := u.Range == k.key || (k.key == "today" && u.Range == "")
+		active := u.Range == k.key || (k.key == "24h" && u.Range == "")
 		link := action
 		if enc := q.Encode(); enc != "" {
 			link += "?" + enc
@@ -246,12 +254,17 @@ func presetViews(action string, u uiFilter) []presetView {
 	return out
 }
 
+// statsPresetViews swaps the shared rolling 24h pill for a calendar Today:
+// ingestion counters are only persisted per UTC day, so the stats page
+// cannot show a true rolling window.
 func statsPresetViews(u uiFilter) []presetView {
 	out := presetViews("/settings/stats", u)
 	for i := range out {
 		switch out[i].Label {
-		case "Today":
+		case "24h":
+			out[i].Label = "Today"
 			out[i].URL = "/settings/stats?range=today"
+			out[i].Active = u.Range == "today"
 		case "7d":
 			out[i].URL = "/settings/stats"
 		}
@@ -290,7 +303,7 @@ func statsRangeParam(r *http.Request) (uiFilter, string, string, int, error) {
 // conversationURL builds a /sessions link that keeps the current filters
 // but switches the conversation filter to conv (storage.ConversationNone for
 // rows without a conversation ID). The range is carried over verbatim,
-// including "all": since an empty range now means "today", dropping it
+// including "all": since an empty range now means the last 24 hours, dropping it
 // would silently narrow the result.
 func conversationURL(u uiFilter, conv string) string {
 	q := url.Values{}

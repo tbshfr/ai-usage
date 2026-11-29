@@ -42,11 +42,32 @@ func TestStatsPageShowsTodayWithoutStatsFunc(t *testing.T) {
 		t.Fatalf("status %d", status)
 	}
 	wantContains(t, body, "777", "700", "421", "Total (2 days)")
-	wantContains(t, body, `href="/settings/stats" data-label="7d" class="active">7d</a>`, `href="/settings/stats?range=today"`)
+	wantContains(t, body, `href="/settings/stats" data-label="7d" class="active">7d</a>`, `href="/settings/stats?range=today" data-label="Today">Today</a>`)
 	wantContains(t, body, `<input type="hidden" name="range" value="7d">`)
 	wantContains(t, body, `id="filter-bar"`)
 	wantNotContains(t, body, `aria-label="Source"`, `aria-label="Provider"`, `aria-label="Model"`)
 	wantNotContains(t, body, "(live)")
+}
+
+func TestStatsPageTodayShowsOnlyToday(t *testing.T) {
+	db := seedtest.DB(t)
+	seedDailyStats(t, db)
+	srv := httptest.NewServer(New(db, nil, nil, nil, "test"))
+	defer srv.Close()
+
+	// Counters are per UTC day, so the stats page keeps a calendar Today
+	// instead of the shared rolling 24h preset.
+	status, body := get(t, srv.URL+"/settings/stats?range=today")
+	if status != http.StatusOK {
+		t.Fatalf("status %d", status)
+	}
+	wantContains(t, body, "777", "Total (1 day",
+		`data-label="Today" class="active">Today</a>`, `<input type="hidden" name="range" value="today">`)
+	wantNotContains(t, body, "421", `data-label="24h"`)
+
+	_, body = get(t, srv.URL+"/fragments/stats?range=today")
+	wantContains(t, body, "777")
+	wantNotContains(t, body, "421")
 }
 
 func TestStatsFilterPreservesExplicitRange(t *testing.T) {

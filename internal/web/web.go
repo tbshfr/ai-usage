@@ -229,6 +229,7 @@ type cardView struct {
 	Period string // today | week | month | all
 	Label  string
 	Hero   bool
+	Unit   string // caption under the hero total, e.g. "tokens today"
 	S      storage.SummaryResult
 	Since  *time.Time
 }
@@ -421,8 +422,9 @@ type reasonRow struct {
 	Count  uint64
 }
 
-// dashboard renders the landing page: today's tokens big, weekly/monthly/
-// all-time beside it, each with the cache hit rate, expanding to details.
+// dashboard renders the landing page: the last 24 hours' tokens big (today's
+// in calendar mode), weekly/monthly/all-time beside it, each with the cache
+// hit rate, expanding to details.
 func (s *server) dashboard(w http.ResponseWriter, r *http.Request) {
 	// The range preset is ignored here: the period cards fix their own ranges.
 	_, u, err := parseFilter(r)
@@ -526,6 +528,9 @@ func (s *server) fragPeriodDetail(w http.ResponseWriter, r *http.Request) {
 func periodStart(period string, now time.Time, modes periodModes) (time.Time, string, bool) {
 	switch period {
 	case "today":
+		if modes.Rolling {
+			return now.Add(-24 * time.Hour), "Last 24 hours", true
+		}
 		return startOfDay(now), "Today", true
 	case "week":
 		if modes.Rolling {
@@ -561,13 +566,15 @@ func (s *server) cards(ctx context.Context, u uiFilter, modes periodModes) ([]ca
 		period, label string
 		from          time.Time
 		hero          bool
+		unit          string
 	}{
-		{"today", "Today", startOfDay(now), true},
-		{"week", "This week", startOfWeek(now), false},
-		{"month", "This month", startOfMonth(now), false},
-		{"all", "All time", time.Time{}, false},
+		{"today", "Today", startOfDay(now), true, "tokens today"},
+		{"week", "This week", startOfWeek(now), false, ""},
+		{"month", "This month", startOfMonth(now), false, ""},
+		{"all", "All time", time.Time{}, false, ""},
 	}
 	if modes.Rolling {
+		periods[0].label, periods[0].from, periods[0].unit = "Last 24 hours", now.Add(-24*time.Hour), "tokens in the last 24h"
 		periods[1].label, periods[1].from = "Last 7 days", now.Add(-7*24*time.Hour)
 		periods[2].label, periods[2].from = "Last 30 days", now.Add(-30*24*time.Hour)
 	}
@@ -577,7 +584,7 @@ func (s *server) cards(ctx context.Context, u uiFilter, modes periodModes) ([]ca
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, cardView{Period: p.period, Label: p.label, Hero: p.hero, S: sum})
+		out = append(out, cardView{Period: p.period, Label: p.label, Hero: p.hero, Unit: p.unit, S: sum})
 	}
 	since, err := storage.Earliest(ctx, s.db, u.dims(time.Time{}, time.Time{}))
 	if err != nil {

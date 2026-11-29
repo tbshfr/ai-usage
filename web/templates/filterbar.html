@@ -6,7 +6,7 @@
   {{if .F.ShowPeriodMode}}<fieldset class="filter-choice filter-period" aria-label="Day, week, and month period type">
     <legend>Periods</legend>
     <label><input type="radio" name="period_mode" value="calendar"{{if not .F.PeriodRolling}} checked{{end}}><span data-label="Calendar">Calendar</span></label>
-    <label><input type="radio" name="period_mode" value="rolling"{{if .F.PeriodRolling}} checked{{end}}><span data-label="Rolling · 24h / 7d / 30d">Rolling · 24h / 7d / 30d</span></label>
+    <label><input type="radio" name="period_mode" value="rolling"{{if .F.PeriodRolling}} checked{{end}}><span data-label="Rolling">Rolling</span></label>
   </fieldset>{{end}}
   {{if .F.ShowDimensions}}<details class="filter-disclosure" open>
     <summary>{{template "icon" "filter"}}<span>Filters</span></summary>

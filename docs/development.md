@@ -103,7 +103,7 @@ go run ./cmd/ai-usage --database temp/demo.db
 
 The requests are spread over the days with growth over time, quieter
 weekends, and some idle days. The history ends at the current time, so the
-dashboard's today and recent periods are populated. To test with a large
+dashboard's last 24 hours and recent periods are populated. To test with a large
 database, raise `-requests`.
 
 ```sh

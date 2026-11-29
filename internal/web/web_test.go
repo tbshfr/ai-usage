@@ -1,12 +1,15 @@
 package web
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/tbshfr/ai-usage/internal/normalize"
 	"github.com/tbshfr/ai-usage/internal/storage"
 	"github.com/tbshfr/ai-usage/internal/storage/seedtest"
 )
@@ -128,6 +131,44 @@ func TestPeriodStartTodayRollingVsCalendar(t *testing.T) {
 	if !ok || label != "Today" || !from.Equal(time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)) {
 		t.Errorf("calendar today = %v %q %v", from, label, ok)
 	}
+}
+
+// TestRolling24hWindowCountsAcrossMidnight seeds rows 1h, 23h, and 25h old:
+// the rolling window must count the first two (whatever side of UTC midnight
+// they fall on) and drop the third, while calendar mode cuts at midnight.
+func TestRolling24hWindowCountsAcrossMidnight(t *testing.T) {
+	db := seedtest.EmptyDB(t)
+	now := time.Now().UTC()
+	rows := []struct {
+		age    time.Duration
+		tokens int64
+	}{{time.Hour, 1001}, {23 * time.Hour, 20020}, {25 * time.Hour, 300300}}
+	var calendar int64
+	for i, r := range rows {
+		ts := now.Add(-r.age)
+		if !ts.Before(startOfDay(now)) {
+			calendar += r.tokens
+		}
+		if _, err := storage.InsertGeneration(context.Background(), db, normalize.Generation{
+			ID: fmt.Sprintf("g%d", i), Timestamp: ts, Source: "opencode", ServiceName: "opencode",
+			Provider: "anthropic", Model: "claude-haiku-4-5", InputTokens: seedtest.IP(r.tokens),
+			TraceID: fmt.Sprintf("t%d", i), SpanID: fmt.Sprintf("s%d", i),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := newServerFromDB(t, db)
+	defer srv.Close()
+
+	_, body := get(t, srv.URL+"/fragments/period-detail?period=today&period_mode=rolling")
+	wantContains(t, body, "Last 24 hours &mdash; details", "21,021")
+	wantNotContains(t, body, "321,321")
+
+	_, body = get(t, srv.URL+"/fragments/period-detail?period=today&period_mode=calendar")
+	wantContains(t, body, "Today &mdash; details", commas(calendar))
+
+	_, body = get(t, srv.URL+"/?period_mode=rolling")
+	wantContains(t, body, `<div class="stat-mid">21,021</div>`)
 }
 
 func TestParseFilterDefaultsToRolling24h(t *testing.T) {

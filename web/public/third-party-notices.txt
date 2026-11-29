@@ -1,7 +1,7 @@
 THIRD-PARTY NOTICES
 
-htmx 4.0.0 and hx-sse 4.0.0
-Source: https://github.com/bigskysoftware/htmx/tree/v4.0.0
+htmx 4.0.2 and hx-sse 4.0.2
+Source: https://github.com/bigskysoftware/htmx/tree/v4.0.2
 License: Zero-Clause BSD
 
 Permission to use, copy, modify, and/or distribute this software for

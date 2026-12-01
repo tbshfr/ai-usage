@@ -217,8 +217,7 @@ without one, paid requests wait for a retry after five minutes.
 Cost selection follows this order:
 
 1. A cost reported by the client, including an explicit zero. Zero from Claude
-   Code, and from OpenCode's subscription providers (`opencode-go`,
-   `github-copilot`), is treated as unreported.
+   Code, and from OpenCode Go (`opencode-go`), is treated as unreported.
 2. Zero for a trimmed, case-insensitive model name ending in `free`.
 3. A matching OpenRouter price.
 4. A matching manual price.

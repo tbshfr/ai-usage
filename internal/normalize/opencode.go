@@ -12,12 +12,9 @@ import (
 // effects, HTTP handlers, LLM.stream, title generation) has no usage.
 const openCodeStepSpan = "SessionStep.attempt"
 
-// openCodeSubscriptionProviders are opencode provider IDs billed by
-// subscription. They report a cost of zero for calls the plan covers.
-var openCodeSubscriptionProviders = map[string]bool{
-	"opencode-go":    true,
-	"github-copilot": true,
-}
+// openCodeGoProvider is the provider ID of OpenCode Go, a subscription that
+// reports a cost of zero for the calls it covers.
+const openCodeGoProvider = "opencode-go"
 
 // FromOpenCodeSpan maps an opencode v2 SessionStep.attempt span to a
 // Generation. Like Copilot and Codex, opencode v2 reports input including
@@ -65,11 +62,11 @@ func FromOpenCodeSpan(resource pcommon.Map, span ptrace.Span) (Generation, bool,
 		CacheReadTokens:     attrIntPtr(attrs, "gen_ai.usage.cache_read.input_tokens"),
 		CacheCreationTokens: attrIntPtr(attrs, "gen_ai.usage.cache_creation.input_tokens"),
 	}
-	// Subscription providers report a cost of zero because the call is
-	// covered by the plan. Leave it unknown so the pricing catalog supplies
-	// the API-rate equivalent. Zero from any other provider is a free model.
+	// OpenCode Go reports zero because the subscription covers the call.
+	// Leave it unknown so the pricing catalog supplies the API-rate
+	// equivalent. Zero from any other provider is a free model.
 	cost := attrDoublePtr(attrs, "opencode.usage.cost_usd")
-	if cost != nil && !(*cost == 0 && openCodeSubscriptionProviders[gen.Provider]) {
+	if cost != nil && !(*cost == 0 && gen.Provider == openCodeGoProvider) {
 		gen.Cost = cost
 		gen.CostReportedByHarness = true
 		gen.CostSource = "harness"

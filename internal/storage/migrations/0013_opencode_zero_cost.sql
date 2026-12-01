@@ -1,4 +1,4 @@
--- OpenCode reports a cost of zero for subscription providers. Ingest now
+-- OpenCode reports a cost of zero for OpenCode Go calls. Ingest now
 -- leaves that unknown so the pricing worker estimates it at API rates.
 -- Re-queue the zero rows stored before that change. Zero from other
 -- providers is a free model and stays reported.
@@ -9,6 +9,6 @@ SET cost = NULL,
     pricing_pending = 1,
     pricing_revision = pricing_revision + 1
 WHERE source = 'opencode'
-  AND provider IN ('opencode-go', 'github-copilot')
+  AND provider = 'opencode-go'
   AND cost_reported_by_harness = 1
   AND cost = 0;

@@ -161,6 +161,11 @@ The inclusive counts were checked against opencode's own per-step records:
 `input_tokens` 8476 = 284 uncached + 8192 cache read, and `output_tokens`
 561 = 230 text + 331 reasoning. Costs matched exactly.
 
+`opencode.usage.cost_usd` is treated as harness-reported cost, including
+zero for free models. The subscription providers `opencode-go` and
+`github-copilot` report zero for calls the plan covers; for them zero leaves
+cost unknown so the pricing catalog estimates it at API rates.
+
 ### Logs and metrics
 
 Log bodies are arrays of `[message, JSON details]` (watcher events, startup,
@@ -315,7 +320,7 @@ For the two span-based sources, `Timestamp` = span start (UTC), `Duration` = end
 | CacheReadTokens | `gen_ai.usage.cache_read.input_tokens` | `gen_ai.usage.cache_read.input_tokens` |
 | CacheCreationTokens | `gen_ai.usage.cache_creation.input_tokens` | `gen_ai.usage.cache_creation.input_tokens` |
 | ReasoningTokens | `gen_ai.usage.reasoning.output_tokens`, fallback legacy `gen_ai.usage.reasoning_tokens` | always nil; not reported |
-| Cost | Always nil; no attribute exists | `opencode.usage.cost_usd` |
+| Cost | Always nil; no attribute exists | `opencode.usage.cost_usd`, except zero from subscription providers |
 | ConversationID | `gen_ai.conversation.id` | `session.id` |
 | AgentName | `gen_ai.agent.name` (absent on top-level chats) | `gen_ai.agent.name` |
 | GitRepo | `github.copilot.git.repository` (not observed in capture) | absent |

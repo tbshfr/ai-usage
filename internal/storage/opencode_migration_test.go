@@ -70,3 +70,61 @@ func TestOpenCodeMigrationKeepsCanonicalTokens(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenCodeZeroCostMigrationRequeuesPricing(t *testing.T) {
+	db, err := Open(context.Background(), filepath.Join(t.TempDir(), "old.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	files, err := migrationFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		v, err := versionOf(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v < 13 {
+			if err := apply(db, v, f); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO generations
+		(id, timestamp, source, provider, model, input_tokens, output_tokens, cost, cost_reported_by_harness, cost_source, pricing_pending, created_at) VALUES
+		('go',   1, 'opencode', 'opencode-go', 'kimi-k2.6',  100, 10, 0,    1, 'harness', 0, 1),
+		('free', 1, 'opencode', 'opencode',    'big-pickle', 100, 10, 0,    1, 'harness', 0, 1),
+		('paid', 1, 'opencode', 'opencode-go', 'kimi-k2.6',  100, 10, 0.01, 1, 'harness', 0, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(db, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		id       string
+		cost     any
+		reported bool
+		source   string
+		pending  bool
+	}{
+		{"go", nil, false, "unknown", true},
+		{"free", 0.0, true, "harness", false},
+		{"paid", 0.01, true, "harness", false},
+	} {
+		var cost any
+		var reported, pending bool
+		var source string
+		if err := db.QueryRow(`SELECT cost, cost_reported_by_harness, cost_source, pricing_pending FROM generations WHERE id = ?`, tc.id).
+			Scan(&cost, &reported, &source, &pending); err != nil {
+			t.Fatal(err)
+		}
+		if cost != tc.cost || reported != tc.reported || source != tc.source || pending != tc.pending {
+			t.Errorf("%s = %v/%v/%q/%v, want %v/%v/%q/%v", tc.id, cost, reported, source, pending, tc.cost, tc.reported, tc.source, tc.pending)
+		}
+	}
+}

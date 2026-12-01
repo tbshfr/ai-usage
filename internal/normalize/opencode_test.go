@@ -129,6 +129,34 @@ func TestFromOpenCodeSpanSkipsAttemptWithoutUsage(t *testing.T) {
 	}
 }
 
+func TestFromOpenCodeSpanZeroCost(t *testing.T) {
+	for _, tc := range []struct {
+		provider string
+		reported bool
+	}{
+		{"opencode-go", false}, // subscription: estimate at API rates
+		{"opencode", true},     // Zen free model: genuinely $0
+	} {
+		ns := syntheticSpan(map[string]any{
+			"gen_ai.provider.name":       tc.provider,
+			"gen_ai.request.model":       "kimi-k2.6",
+			"gen_ai.agent.name":          "build",
+			"session.id":                 "ses_1",
+			"gen_ai.usage.input_tokens":  100,
+			"gen_ai.usage.output_tokens": 10,
+			"opencode.usage.cost_usd":    0.0,
+		}, "opencode")
+		ns.span.SetName(openCodeStepSpan)
+		gen, ok, err := FromOpenCodeSpan(ns.resource, ns.span)
+		if err != nil || !ok {
+			t.Fatalf("%s: ok=%v err=%v", tc.provider, ok, err)
+		}
+		if (gen.Cost != nil) != tc.reported || gen.CostReportedByHarness != tc.reported {
+			t.Errorf("%s: cost = %v/%v, want reported=%v", tc.provider, gen.Cost, gen.CostReportedByHarness, tc.reported)
+		}
+	}
+}
+
 func TestFromOpenCodeSpanUnreportedCost(t *testing.T) {
 	ns := syntheticSpan(map[string]any{
 		"gen_ai.provider.name":       "openrouter",

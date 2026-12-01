@@ -12,8 +12,6 @@ import (
 // effects, HTTP handlers, LLM.stream, title generation) has no usage.
 const openCodeStepSpan = "SessionStep.attempt"
 
-// openCodeGoProvider is the provider ID of OpenCode Go, a subscription that
-// reports a cost of zero for the calls it covers.
 const openCodeGoProvider = "opencode-go"
 
 // FromOpenCodeSpan maps an opencode v2 SessionStep.attempt span to a

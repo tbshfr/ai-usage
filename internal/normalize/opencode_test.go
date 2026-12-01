@@ -134,8 +134,8 @@ func TestFromOpenCodeSpanZeroCost(t *testing.T) {
 		provider string
 		reported bool
 	}{
-		{"opencode-go", false}, // OpenCode Go: estimate at API rates
-		{"opencode", true},     // Zen free model: genuinely $0
+		{"opencode-go", false},
+		{"opencode", true}, // Zen free model: genuinely $0
 	} {
 		ns := syntheticSpan(map[string]any{
 			"gen_ai.provider.name":       tc.provider,

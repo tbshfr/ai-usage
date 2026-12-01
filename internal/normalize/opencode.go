@@ -12,6 +12,8 @@ import (
 // effects, HTTP handlers, LLM.stream, title generation) has no usage.
 const openCodeStepSpan = "SessionStep.attempt"
 
+const openCodeGoProvider = "opencode-go"
+
 // FromOpenCodeSpan maps an opencode v2 SessionStep.attempt span to a
 // Generation. Like Copilot and Codex, opencode v2 reports input including
 // cache and output including reasoning; reasoning is not exported, so
@@ -57,9 +59,13 @@ func FromOpenCodeSpan(resource pcommon.Map, span ptrace.Span) (Generation, bool,
 		OutputTokens:        output,
 		CacheReadTokens:     attrIntPtr(attrs, "gen_ai.usage.cache_read.input_tokens"),
 		CacheCreationTokens: attrIntPtr(attrs, "gen_ai.usage.cache_creation.input_tokens"),
-		Cost:                attrDoublePtr(attrs, "opencode.usage.cost_usd"),
 	}
-	if gen.Cost != nil {
+	// OpenCode Go reports zero because the subscription covers the call.
+	// Leave it unknown so the pricing catalog supplies the API-rate
+	// equivalent. Zero from any other provider is a free model.
+	cost := attrDoublePtr(attrs, "opencode.usage.cost_usd")
+	if cost != nil && !(*cost == 0 && gen.Provider == openCodeGoProvider) {
+		gen.Cost = cost
 		gen.CostReportedByHarness = true
 		gen.CostSource = "harness"
 	}

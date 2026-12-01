@@ -45,7 +45,7 @@ when you configure their address.
 
 | Client | Telemetry used | Cost handling |
 |---|---|---|
-| OpenCode 2.x | Native per-call `SessionStep.attempt` spans | Uses the reported cost when present |
+| OpenCode 2.x | Native per-call `SessionStep.attempt` spans | Uses the reported cost; estimates OpenCode Go calls at API rates |
 | VS Code GitHub Copilot | Native per-call chat spans | Estimates missing costs when pricing is available |
 | Codex CLI | Native terminal response logs | Estimates missing costs when pricing is available |
 | Claude Code | Native `claude_code.api_request` logs | Uses positive reported costs, otherwise estimates when possible |

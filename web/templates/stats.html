@@ -8,10 +8,10 @@
 {{end}}
 <section>
   <h2>Ingestion counters by day</h2>
-  <p class="muted">Per-UTC-day totals of what arrived at the OTLP endpoints; they persist across restarts and today's row is live. Ignored (not used) counts healthy spans, log records, and metric datapoints that can never become generations. Click a day for the rejection, error, and duplicate breakdown.</p>
+  <p class="muted">Per-UTC-day totals of what arrived at the OTLP endpoints; they persist across restarts and today's row is live. Rejected spans are spans no known source recognizes. Transport rejections are requests refused before any record was read (for example a missing or invalid bearer token); they count requests, not records, and are not part of Received. Ignored (not used) counts healthy spans, log records, and metric datapoints that can never become generations. Click a day for the rejection, error, and duplicate breakdown.</p>
   <div class="table-scroll">
   <table>
-    <thead><tr><th>Day</th><th>Received</th><th>Normalized</th><th>Stored</th><th>Deduplicated</th><th>Rejected</th><th>Ignored (not used)</th><th>Normalization errors</th><th>Ingestion errors</th></tr></thead>
+    <thead><tr><th>Day</th><th>Received</th><th>Normalized</th><th>Stored</th><th>Deduplicated</th><th>Rejected spans</th><th>Transport rejections</th><th>Ignored (not used)</th><th>Normalization errors</th><th>Ingestion errors</th></tr></thead>
     <tbody>
       {{range .S.Rows}}
       <tr class="row-detail" hx-get="/fragments/stats-reasons?day={{.Day}}" hx-target="#stats-reasons" title="Show rejection, error, and duplicate details">
@@ -21,12 +21,13 @@
         <td>{{commas .Stored}}</td>
         <td>{{commas .Deduplicated}}</td>
         <td>{{commas .Rejected}}</td>
+        <td>{{commas .TransportRejected}}</td>
         <td>{{commas .IgnoredNotUsed}}</td>
         <td>{{commas .NormalizationErrors}}</td>
         <td>{{commas .IngestionErrors}}</td>
       </tr>
       {{else}}
-      <tr><td colspan="9" class="muted">No ingestion activity recorded yet.</td></tr>
+      <tr><td colspan="10" class="muted">No ingestion activity recorded yet.</td></tr>
       {{end}}
       {{if .S.Rows}}
       <tr class="totals">
@@ -36,6 +37,7 @@
         <td>{{commas .S.Total.Stored}}</td>
         <td>{{commas .S.Total.Deduplicated}}</td>
         <td>{{commas .S.Total.Rejected}}</td>
+        <td>{{commas .S.TotalTransportRejected}}</td>
         <td>{{commas .S.Total.IgnoredNotUsed}}</td>
         <td>{{commas .S.Total.NormalizationErrors}}</td>
         <td>{{commas .S.Total.IngestionErrors}}</td>

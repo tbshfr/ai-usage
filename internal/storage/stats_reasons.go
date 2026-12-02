@@ -113,3 +113,29 @@ func DailyReasonsForDay(ctx context.Context, db *sql.DB, day string) ([]ReasonSt
 	}
 	return out, len(out) > 0, nil
 }
+
+// DailyReasonKindTotalsRange sums one kind's counters per day in the
+// inclusive date range, keyed by day; days without that kind are absent.
+func DailyReasonKindTotalsRange(ctx context.Context, db *sql.DB, kind, from, to string) (map[string]int64, error) {
+	rows, err := db.QueryContext(ctx,
+		`SELECT day, SUM(count) FROM stats_daily_reasons
+		 WHERE kind = ? AND count > 0 AND (? = '' OR day >= ?) AND (? = '' OR day <= ?)
+		 GROUP BY day`, kind, from, from, to, to)
+	if err != nil {
+		return nil, fmt.Errorf("daily reason kind totals %s: %w", kind, err)
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var day string
+		var n int64
+		if err := rows.Scan(&day, &n); err != nil {
+			return nil, fmt.Errorf("scan daily reason kind totals %s: %w", kind, err)
+		}
+		out[day] = n
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate daily reason kind totals %s: %w", kind, err)
+	}
+	return out, nil
+}

@@ -282,7 +282,7 @@ func seed(ctx context.Context, path string, days, requests int, now time.Time, p
 		dedup := int64(r.IntN(4))
 		ignored := stored/3 + int64(r.IntN(20))
 		var reasons []storage.ReasonStat
-		var rejected, normErr int64
+		var transportRejected, normErr int64
 		if dedup > 0 {
 			reasons = append(reasons, storage.ReasonStat{Kind: ingest.ReasonKindDedup, Reason: "claude-code", Count: dedup})
 		}
@@ -290,16 +290,18 @@ func seed(ctx context.Context, path string, days, requests int, now time.Time, p
 			reasons = append(reasons, storage.ReasonStat{Kind: ingest.ReasonKindIgnored, Reason: ingest.ReasonMetrics, Count: ignored})
 		}
 		if r.Float64() < 0.15 {
-			rejected = int64(1 + r.IntN(5))
-			reasons = append(reasons, storage.ReasonStat{Kind: ingest.ReasonKindHTTPReject, Reason: ingest.ReasonUnauthorized, Count: rejected})
+			// Transport rejections are refused before the pipeline, so
+			// they appear only in the breakdown, never in Received/Rejected.
+			transportRejected = int64(1 + r.IntN(5))
+			reasons = append(reasons, storage.ReasonStat{Kind: ingest.ReasonKindHTTPReject, Reason: ingest.ReasonUnauthorized, Count: transportRejected})
 		}
 		if r.Float64() < 0.08 {
 			normErr = 1
 			reasons = append(reasons, storage.ReasonStat{Kind: ingest.ReasonKindNormError, Reason: ingest.ReasonBadAttrs, Count: 1})
 		}
 		s := storage.DailyStats{
-			Day: day, Received: stored + dedup + ignored + rejected + normErr, Normalized: stored + dedup,
-			Stored: stored, Deduplicated: dedup, Rejected: rejected, IgnoredNotUsed: ignored,
+			Day: day, Received: stored + dedup + ignored + normErr, Normalized: stored + dedup,
+			Stored: stored, Deduplicated: dedup, IgnoredNotUsed: ignored,
 			NormalizationErrors: normErr, UpdatedAt: now,
 		}
 		if err := storage.UpsertDailySnapshot(ctx, db, s, reasons); err != nil {

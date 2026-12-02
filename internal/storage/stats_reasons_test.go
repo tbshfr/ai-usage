@@ -71,3 +71,38 @@ func TestDailyReasonsForDayOrdered(t *testing.T) {
 		}
 	}
 }
+
+func TestDailyReasonKindTotalsRange(t *testing.T) {
+	db := openStatsDB(t)
+	ctx := context.Background()
+	write := func(day string, stats []ReasonStat) {
+		t.Helper()
+		if err := UpsertDailyReasons(ctx, db, day, stats); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("2026-01-01", []ReasonStat{{Kind: "http_reject", Reason: "unauthorized", Count: 2}})
+	write("2026-01-02", []ReasonStat{
+		{Kind: "http_reject", Reason: "unauthorized", Count: 3},
+		{Kind: "http_reject", Reason: "decode_failed", Count: 4},
+		{Kind: "rejected", Reason: "no_source", Count: 50},
+	})
+	write("2026-01-03", []ReasonStat{{Kind: "rejected", Reason: "no_source", Count: 1}})
+	write("2026-01-04", []ReasonStat{{Kind: "http_reject", Reason: "unauthorized", Count: 9}})
+
+	got, err := DailyReasonKindTotalsRange(ctx, db, "http_reject", "2026-01-02", "2026-01-03")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got["2026-01-02"] != 7 {
+		t.Fatalf("got %v, want only 2026-01-02 = 7", got)
+	}
+
+	all, err := DailyReasonKindTotalsRange(ctx, db, "http_reject", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 3 || all["2026-01-01"] != 2 || all["2026-01-04"] != 9 {
+		t.Fatalf("open range got %v", all)
+	}
+}

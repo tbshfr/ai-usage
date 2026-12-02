@@ -126,3 +126,35 @@ func TestStatsPageKeepsRejectionOnlyTodayWithLive(t *testing.T) {
 	}
 	wantContains(t, body, today, "(live)")
 }
+
+func TestStatsPageShowsTransportRejections(t *testing.T) {
+	db := seedtest.DB(t)
+	ctx := context.Background()
+	yesterday := utcDate(time.Now().AddDate(0, 0, -1))
+	if err := storage.UpsertDailySnapshot(ctx, db,
+		storage.DailyStats{Day: yesterday, Received: 421, Stored: 400, Rejected: 12},
+		[]storage.ReasonStat{
+			{Kind: ingest.ReasonKindHTTPReject, Reason: ingest.ReasonUnauthorized, Count: 85},
+			{Kind: ingest.ReasonKindHTTPReject, Reason: ingest.ReasonDecodeFailed, Count: 3},
+			{Kind: ingest.ReasonKindRejected, Reason: ingest.ReasonNoSource, Count: 12},
+		}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(New(db,
+		func() ingest.Stats { return ingest.Stats{Received: 5} },
+		func() ingest.ReasonCounts {
+			return ingest.ReasonCounts{ingest.ReasonKindHTTPReject: {ingest.ReasonUnauthorized: 6}}
+		}, nil, "test"))
+	defer srv.Close()
+
+	status, body := get(t, srv.URL+"/settings/stats")
+	if status != http.StatusOK {
+		t.Fatalf("status %d", status)
+	}
+	wantContains(t, body,
+		"<th>Rejected spans</th><th>Transport rejections</th>",
+		"<td>12</td>\n        <td>88</td>",
+		"<td>0</td>\n        <td>6</td>",
+		"<td>12</td>\n        <td>94</td>",
+		`"name":"Transport rejections"`)
+}

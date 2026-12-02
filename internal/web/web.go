@@ -372,17 +372,21 @@ type tokenBreakdown struct {
 
 // statsRow is one day of ingestion counters; Live marks today's row, whose
 // values come straight from the pipeline instead of the last save.
+// TransportRejected counts requests (not records) refused before the
+// pipeline, so it is kept apart from ingest.Stats and never in Received.
 type statsRow struct {
-	Day  string
-	Live bool
+	Day               string
+	Live              bool
+	TransportRejected uint64
 	ingest.Stats
 }
 
 type statsView struct {
-	Rows     []statsRow
-	Total    ingest.Stats
-	Chart    chartJSON
-	HasChart bool
+	Rows                   []statsRow
+	Total                  ingest.Stats
+	TotalTransportRejected uint64
+	Chart                  chartJSON
+	HasChart               bool
 }
 
 // setupView is the client setup page: one tab per supported client.
@@ -1059,6 +1063,10 @@ func (s *server) loadStats(ctx context.Context, d *pageData, from, to string, li
 	if err != nil {
 		return err
 	}
+	transport, err := storage.DailyReasonKindTotalsRange(ctx, s.db, ingest.ReasonKindHTTPReject, from, to)
+	if err != nil {
+		return err
+	}
 	today := utcDate(time.Now())
 	v := statsView{Rows: make([]statsRow, 0, len(rows)+1)}
 	for _, r := range rows {
@@ -1070,7 +1078,7 @@ func (s *server) loadStats(ctx context.Context, d *pageData, from, to string, li
 		if (s.stats != nil && r.Day == today) || (r.Received == 0 && !reasonDays[r.Day]) {
 			continue
 		}
-		v.Rows = append(v.Rows, statsRow{Day: r.Day, Stats: dailyToIngest(r)})
+		v.Rows = append(v.Rows, statsRow{Day: r.Day, TransportRejected: uint64(transport[r.Day]), Stats: dailyToIngest(r)})
 	}
 	// Orphan reason days: a crash between the old two-transaction saves
 	// could leave stats_daily_reasons rows without a stats_daily row.
@@ -1091,7 +1099,7 @@ func (s *server) loadStats(ctx context.Context, d *pageData, from, to string, li
 			continue
 		}
 		seen[day] = true
-		v.Rows = append(v.Rows, statsRow{Day: day})
+		v.Rows = append(v.Rows, statsRow{Day: day, TransportRejected: uint64(transport[day])})
 	}
 	sort.Slice(v.Rows, func(i, j int) bool { return v.Rows[i].Day > v.Rows[j].Day })
 	if s.stats != nil {
@@ -1103,11 +1111,16 @@ func (s *server) loadStats(ctx context.Context, d *pageData, from, to string, li
 		// visible across restarts when the session counters are still
 		// zero.
 		showLive := !isZeroIngestStats(live) || reasonDays[today]
-		if !showLive && s.reasons != nil {
-			showLive = hasLiveReasons(s.reasons())
+		// Without a reasons func, today's persisted breakdown is the best
+		// transport count available.
+		liveTransport := uint64(transport[today])
+		if s.reasons != nil {
+			rc := s.reasons()
+			showLive = showLive || hasLiveReasons(rc)
+			liveTransport = sumReasons(rc[ingest.ReasonKindHTTPReject])
 		}
 		if showLive {
-			v.Rows = append([]statsRow{{Day: today, Live: true, Stats: live}}, v.Rows...)
+			v.Rows = append([]statsRow{{Day: today, Live: true, TransportRejected: liveTransport, Stats: live}}, v.Rows...)
 		}
 	}
 	// The selected range's cap includes the live today row: without this, a
@@ -1117,6 +1130,7 @@ func (s *server) loadStats(ctx context.Context, d *pageData, from, to string, li
 	}
 	for _, r := range v.Rows {
 		v.Total = addIngestStats(v.Total, r.Stats)
+		v.TotalTransportRejected += r.TransportRejected
 	}
 	v.Chart, v.HasChart = buildStatsChart(v.Rows)
 	d.S = v
@@ -1169,11 +1183,20 @@ func hasLiveReasons(rc ingest.ReasonCounts) bool {
 	return false
 }
 
-// buildStatsChart plots the problem counters (rejected, normalization and
-// ingestion errors) per day, oldest first.
+func sumReasons(reasons map[string]uint64) uint64 {
+	var n uint64
+	for _, c := range reasons {
+		n += c
+	}
+	return n
+}
+
+// buildStatsChart plots the problem counters (rejected spans, transport
+// rejections, normalization and ingestion errors) per day, oldest first.
 func buildStatsChart(rows []statsRow) (chartJSON, bool) {
 	chart := chartJSON{}
 	rejected := make([]any, 0, len(rows))
+	transport := make([]any, 0, len(rows))
 	normErrs := make([]any, 0, len(rows))
 	ingErrs := make([]any, 0, len(rows))
 	anyNonZero := false
@@ -1185,14 +1208,16 @@ func buildStatsChart(rows []statsRow) (chartJSON, bool) {
 		}
 		chart.Labels = append(chart.Labels, t.UnixMilli())
 		rejected = append(rejected, r.Rejected)
+		transport = append(transport, r.TransportRejected)
 		normErrs = append(normErrs, r.NormalizationErrors)
 		ingErrs = append(ingErrs, r.IngestionErrors)
-		if r.Rejected > 0 || r.NormalizationErrors > 0 || r.IngestionErrors > 0 {
+		if r.Rejected > 0 || r.TransportRejected > 0 || r.NormalizationErrors > 0 || r.IngestionErrors > 0 {
 			anyNonZero = true
 		}
 	}
 	chart.Series = []chartSeries{
-		{Name: "Rejected", Values: rejected},
+		{Name: "Rejected spans", Values: rejected},
+		{Name: "Transport rejections", Values: transport},
 		{Name: "Normalization errors", Values: normErrs},
 		{Name: "Ingestion errors", Values: ingErrs},
 	}

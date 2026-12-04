@@ -231,6 +231,11 @@ thread, turn, and call identifiers.
 
 ## Claude Code
 
+Since Claude Code 2.1.332, desktop Code tab sessions report
+`service.name=claude-code-desktop` instead of `claude-code`. Any `service.name`
+starting with `claude-code` is ingested as source `claude-code`, and the
+original name stays in `service_name`.
+
 Claude Code 2.1.280 was captured on 2026-09-24. Each `claude_code.api_request`
 log (attribute `event.name=api_request`) is one successful model call, with
 `session.id`, `prompt.id`, `request_id`, `event.sequence`, `model`,

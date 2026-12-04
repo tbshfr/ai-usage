@@ -69,6 +69,23 @@ func TestFromClaudeCodeLog(t *testing.T) {
 	}
 }
 
+func TestFromClaudeCodeDesktopLog(t *testing.T) {
+	resource, record := claudeCodeRecord(map[string]any{
+		"event.name": "api_request", "request_id": "req_1", "model": "claude-opus-5-5",
+	})
+	resource.PutStr("service.name", "claude-code-desktop")
+	if got := DetectLogSource(resource); got != SourceClaudeCode {
+		t.Fatalf("source = %q", got)
+	}
+	gen, ok, err := FromLog(SourceClaudeCode, resource, record)
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	if gen.Source != SourceClaudeCode || gen.ServiceName != "claude-code-desktop" {
+		t.Errorf("source %q service %q", gen.Source, gen.ServiceName)
+	}
+}
+
 func TestFromClaudeCodeLogWithoutRequestID(t *testing.T) {
 	resource, record := claudeCodeRecord(map[string]any{
 		"event.name": "api_request", "event.sequence": "5",

@@ -173,7 +173,7 @@ func DetectSource(resource, spanAttrs pcommon.Map) string {
 // DetectLogSource classifies supported log producers from resource metadata.
 func DetectLogSource(resource pcommon.Map) string {
 	service := strings.ToLower(firstString(resource, "service.name"))
-	if service == "claude-code" {
+	if strings.HasPrefix(service, "claude-code") {
 		return SourceClaudeCode
 	}
 	if service == "codex_cli_rs" || strings.HasPrefix(service, "codex") {

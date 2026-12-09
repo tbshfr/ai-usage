@@ -157,6 +157,7 @@ type server struct {
 // template only reads the fields it needs.
 type pageData struct {
 	Settings    storage.DashboardSettings
+	hasSettings bool // Settings is loaded, so rendering does not read it again
 	Backup      backup.Status
 	BackupList  backupListView
 	Title       string
@@ -442,7 +443,7 @@ func (s *server) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.F.Presets = nil
-	d.Periods, err = s.parsePeriodModes(r)
+	d.Periods, err = s.parsePeriodModes(w, r, d)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -473,7 +474,7 @@ func (s *server) fragDashboardStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.F.Presets = nil
-	d.Periods, err = s.parsePeriodModes(r)
+	d.Periods, err = s.parsePeriodModes(w, r, d)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -502,7 +503,8 @@ func (s *server) fragPeriodDetail(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	modes, err := s.parsePeriodModes(r)
+	d := &pageData{}
+	modes, err := s.parsePeriodModes(w, r, d)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -517,7 +519,7 @@ func (s *server) fragPeriodDetail(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	d := &pageData{Detail: &periodDetailView{Period: period, Label: label, S: sum}}
+	d.Detail = &periodDetailView{Period: period, Label: label, S: sum}
 	if period == "all" {
 		since, err := storage.Earliest(r.Context(), s.db, u.dims(time.Time{}, time.Time{}))
 		if err != nil {
@@ -554,14 +556,11 @@ func periodStart(period string, now time.Time, modes periodModes) (time.Time, st
 
 // An explicit period_mode wins over the saved mode, so fragments follow the
 // filter bar and links that name a mode keep it.
-func (s *server) parsePeriodModes(r *http.Request) (periodModes, error) {
+func (s *server) parsePeriodModes(w http.ResponseWriter, r *http.Request, d *pageData) (periodModes, error) {
 	mode := r.URL.Query().Get("period_mode")
 	if mode == "" {
-		settings, err := storage.ReadDashboardSettings(r.Context(), s.db)
-		if err != nil {
-			slog.Error("load dashboard settings", "error", err)
-		}
-		mode = settings.Periods.Mode
+		s.loadSettings(w, r, d)
+		mode = d.Settings.Periods.Mode
 	}
 	switch mode {
 	case "calendar":
@@ -1612,9 +1611,15 @@ func (s *server) renderFrag(w http.ResponseWriter, r *http.Request, name string,
 
 // fillPageData sets the fields every page and fragment template may read.
 func (s *server) fillPageData(w http.ResponseWriter, r *http.Request, d *pageData) {
-	d.Settings = s.pageSettings(r.Context(), w)
+	s.loadSettings(w, r, d)
 	d.ShowLogout = s.dash != nil
 	d.Version = s.version
+}
+
+func (s *server) loadSettings(w http.ResponseWriter, r *http.Request, d *pageData) {
+	if !d.hasSettings {
+		d.Settings, d.hasSettings = s.pageSettings(r.Context(), w), true
+	}
 }
 
 type badRequest struct{ err error }

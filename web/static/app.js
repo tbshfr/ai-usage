@@ -96,8 +96,15 @@ document.addEventListener('change', e => {
 }, true);
 
 // The period mode is saved, so the dashboard reopens in the last chosen mode.
+// A period_mode in the address bar would override it on reload, so it is
+// dropped once the user picks a mode.
 document.addEventListener('change', e => {
-  if (e.target.matches('#filter-bar [name="period_mode"]')) window.dashboardSettings.save('periods', { mode: e.target.value });
+  if (!e.target.matches('#filter-bar [name="period_mode"]')) return;
+  window.dashboardSettings.save('periods', { mode: e.target.value });
+  const url = new URL(location.href);
+  if (!url.searchParams.has('period_mode')) return;
+  url.searchParams.delete('period_mode');
+  history.replaceState(history.state, '', url);
 });
 document.addEventListener('settingschange', e => {
   if (e.detail.section !== 'periods') return;

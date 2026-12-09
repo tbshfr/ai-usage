@@ -442,7 +442,7 @@ func (s *server) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.F.Presets = nil
-	d.Periods, err = parsePeriodModes(r)
+	d.Periods, err = s.parsePeriodModes(r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -473,7 +473,7 @@ func (s *server) fragDashboardStats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.F.Presets = nil
-	d.Periods, err = parsePeriodModes(r)
+	d.Periods, err = s.parsePeriodModes(r)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -502,7 +502,7 @@ func (s *server) fragPeriodDetail(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	modes, err := parsePeriodModes(r)
+	modes, err := s.parsePeriodModes(r)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -552,16 +552,24 @@ func periodStart(period string, now time.Time, modes periodModes) (time.Time, st
 	return time.Time{}, "", false
 }
 
-func parsePeriodModes(r *http.Request) (periodModes, error) {
-	var modes periodModes
-	switch r.URL.Query().Get("period_mode") {
-	case "calendar":
-	case "", "rolling":
-		modes.Rolling = true
-	default:
-		return modes, badRequest{fmt.Errorf("invalid period mode (want calendar or rolling)")}
+// An explicit period_mode wins over the saved mode, so fragments follow the
+// filter bar and links that name a mode keep it.
+func (s *server) parsePeriodModes(r *http.Request) (periodModes, error) {
+	mode := r.URL.Query().Get("period_mode")
+	if mode == "" {
+		settings, err := storage.ReadDashboardSettings(r.Context(), s.db)
+		if err != nil {
+			slog.Error("load dashboard settings", "error", err)
+		}
+		mode = settings.Periods.Mode
 	}
-	return modes, nil
+	switch mode {
+	case "calendar":
+		return periodModes{}, nil
+	case "rolling":
+		return periodModes{Rolling: true}, nil
+	}
+	return periodModes{}, badRequest{fmt.Errorf("invalid period mode (want calendar or rolling)")}
 }
 
 func (s *server) cards(ctx context.Context, u uiFilter, modes periodModes) ([]cardView, error) {

@@ -97,7 +97,7 @@ func TestDashboardRollingPeriodModes(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("status %d", status)
 	}
-	wantContains(t, body, `name="period_mode" value="rolling" checked`)
+	wantContains(t, body, `name="period_mode" value="rolling" autocomplete="off" checked`)
 	wantContains(t, body, `<span class="stat-label">Last 24 hours</span>`, `<span class="stat-label">Last 7 days</span>`, `<span class="stat-label">Last 30 days</span>`)
 	wantNotContains(t, body, `<span class="stat-label">Today</span>`, "tokens today")
 
@@ -112,13 +112,31 @@ func TestDashboardCalendarPeriodMode(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("status %d", status)
 	}
-	wantContains(t, body, `name="period_mode" value="calendar" checked`)
+	wantContains(t, body, `name="period_mode" value="calendar" autocomplete="off" checked`)
 	// Calendar mode keeps the midnight-anchored day.
 	wantContains(t, body, `<span class="stat-label">Today</span>`, "tokens today", `<span class="stat-label">This week</span>`, `<span class="stat-label">This month</span>`)
 	wantNotContains(t, body, "Last 24 hours")
 
 	_, body = get(t, srv.URL+"/fragments/period-detail?period=today&period_mode=calendar")
 	wantContains(t, body, "Today &mdash; details")
+}
+
+func TestDashboardUsesSavedPeriodMode(t *testing.T) {
+	srv := newServer(t)
+	defer srv.Close()
+	_, body := get(t, srv.URL+"/")
+	wantContains(t, body, `name="period_mode" value="rolling" autocomplete="off" checked`, "Last 24 hours")
+
+	if status, response, _ := do(t, srv, "PUT", "/settings/preferences/periods", `{"mode":"calendar"}`, nil); status != http.StatusNoContent {
+		t.Fatalf("save periods: %d %s", status, response)
+	}
+	_, body = get(t, srv.URL+"/")
+	wantContains(t, body, `name="period_mode" value="calendar" autocomplete="off" checked`, `<span class="stat-label">Today</span>`)
+	_, body = get(t, srv.URL+"/fragments/period-detail?period=today")
+	wantContains(t, body, "Today &mdash; details")
+
+	_, body = get(t, srv.URL+"/?period_mode=rolling")
+	wantContains(t, body, `name="period_mode" value="rolling" autocomplete="off" checked`, "Last 24 hours")
 }
 
 func TestPeriodStartTodayRollingVsCalendar(t *testing.T) {

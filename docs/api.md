@@ -27,10 +27,13 @@ OpenRouter and manual estimates. Free-name costs have source `free`;
 zero harness reports retain source `harness`, while zero catalog estimates
 retain source `openrouter`.
 
-Prices refresh on usage after 24 hours. Existing missing costs receive a one-time
-backfill using then-current prices; later catalog refreshes do not rerun history
-or reprice existing estimates. See [cost estimation](configuration.md#cost-estimation)
-for matching, token calculation, and outage behavior.
+Prices refresh on usage after 24 hours. A newly encountered model can trigger
+an earlier refresh after a five-minute cooldown. The worker remembers models
+that remain unpriced after each refresh until restart. Successful refreshes
+and changes to manual prices retry missing costs and preserve existing
+estimates. See
+[cost estimation](configuration.md#cost-estimation) for matching, token
+calculation, and outage behavior.
 
 ## Shared filter parameters
 

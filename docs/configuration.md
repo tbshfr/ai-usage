@@ -211,9 +211,18 @@ development; other hosts require HTTPS.
 ## Cost estimation
 
 The first batch of usage starts a background OpenRouter catalog fetch. The
-catalog is cached in SQLite for 24 hours and reused after restarts. A refresh
-failure does not reject telemetry. The last successful catalog remains usable;
-without one, paid requests wait for a retry after five minutes.
+catalog is cached in SQLite and reused after restarts. Usage normally triggers
+a refresh after 24 hours. A request with input and output counts and no
+matching catalog or manual price can trigger an earlier refresh. The worker
+waits at least five minutes between attempts. Each successful refresh checks
+unpriced requests and remembers which models are still missing. Further use
+of those models cannot trigger another early refresh until the process
+restarts. A different new model can still trigger a refresh.
+
+A refresh failure does not reject telemetry. The last successful catalog
+remains usable. If an early refresh fails, the worker retries once after five
+minutes, even without new usage. Without a cached catalog, the worker keeps
+retrying every five minutes while paid requests are pending.
 
 Cost selection follows this order:
 
@@ -240,10 +249,9 @@ The rate snapshot used for a request is retained. A later catalog refresh does
 not reprice saved estimates. Later telemetry can fill missing token fields with
 the saved rates, and a later client-reported cost replaces an estimate.
 
-Existing unpriced requests receive one historical backfill after a fresh
-catalog becomes available for that database. The backfill uses prices available
-at that time. It does not reconstruct historical catalogs, rerun after later
-catalog changes, or revisit models that remained unknown.
+After each successful catalog fetch, the worker retries previously unpriced
+requests, including those that triggered an early refresh. These estimates use
+the newly available rates, which may differ from rates at the time of use.
 
 ### Manual prices
 
@@ -276,6 +284,11 @@ valid. `sourceURL` is an optional maintenance reference.
 Configured entries replace bundled entries with the same exact, trimmed model
 ID. They apply only when OpenRouter does not match the model. Invalid files stop
 startup instead of being ignored.
+
+When bundled or configured rates change, the next pricing run with a fresh
+catalog retries unpriced history using the new rates. A catalog fetched within
+the last 24 hours can be reused for this check. Existing estimates keep their
+saved rates.
 
 ## Backups
 

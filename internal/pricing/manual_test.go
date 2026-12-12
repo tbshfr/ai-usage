@@ -63,20 +63,23 @@ func TestManualPricingFallbackAndSnapshots(t *testing.T) {
 func TestManualPrecedenceAndValidation(t *testing.T) {
 	s := New(nil, quiet(), nil)
 	g := usage("mai", "mai-code-1.1-flash")
-	manual := s.enrich(g)
+	manual, _ := s.enrich(g)
 	if manual.CostSource != "manual" {
 		t.Fatalf("missing bundled MAI price %+v", manual)
 	}
 	s.catalog = catalog{"microsoft/mai-code-1.1-flash": {Prompt: 1, Completion: 2}}
 	s.fetched = time.Now()
-	checkCost(t, s.enrich(g), 140, "openrouter")
+	priced, _ := s.enrich(g)
+	checkCost(t, priced, 140, "openrouter")
 	s.manual["custom-free"] = manualPrice{Rates: rates{Prompt: 1, Completion: 2}, UpdatedAt: time.Now()}
 	g.Model = "custom-free"
-	checkCost(t, s.enrich(g), 0, "free")
+	priced, _ = s.enrich(g)
+	checkCost(t, priced, 0, "free")
 	g.CostReportedByHarness = true
 	g.CostSource = "harness"
 	g.Cost = ptr(5.0)
-	checkCost(t, s.enrich(g), 5, "harness")
+	priced, _ = s.enrich(g)
+	checkCost(t, priced, 5, "harness")
 	for _, bad := range []string{
 		`{}`, `{"models":null}`, `{"models":{}} {}`,
 		`{"models":{"x":{"inputPerMillion":1,"updatedAt":"2026-01-01"}}}`,

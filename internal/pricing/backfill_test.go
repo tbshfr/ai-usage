@@ -1,18 +1,16 @@
 package pricing
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
-	"github.com/tbshfr/ai-usage/internal/storage"
 	"github.com/tbshfr/ai-usage/internal/storage/seedtest"
 )
 
-func TestHistoricalBackfillRunsOnce(t *testing.T) {
+func TestHistoricalBackfillRetriesUnknownAfterRefresh(t *testing.T) {
 	db := seedtest.EmptyDB(t)
 	now := time.Now()
 	body := priceBody
@@ -35,9 +33,8 @@ func TestHistoricalBackfillRunsOnce(t *testing.T) {
 	s := service()
 	process(t, s)
 	checkCost(t, read(t, db, "history-204"), 1.5, "openrouter")
-	done, err := storage.PricingBackfillComplete(context.Background(), db)
-	if err != nil || !done {
-		t.Fatalf("completion marker %v %v", done, err)
+	if !s.backfillDone {
+		t.Fatal("backfill did not complete")
 	}
 	now = now.Add(24 * time.Hour)
 	body = `{"data":[{"id":"openai/future","pricing":{"prompt":"0.1","completion":"0.2"}}]}`
@@ -45,9 +42,7 @@ func TestHistoricalBackfillRunsOnce(t *testing.T) {
 	s = service()
 	process(t, s)
 	checkCost(t, read(t, db, "new-future"), 14, "openrouter")
-	if read(t, db, "historical-unknown").Cost != nil {
-		t.Fatal("history reran after restart/refresh")
-	}
+	checkCost(t, read(t, db, "historical-unknown"), 14, "openrouter")
 	checkCost(t, read(t, db, "history-204"), 1.5, "openrouter")
 }
 
@@ -62,9 +57,8 @@ func TestBackfillWaitsForCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	process(t, s)
-	complete, err := storage.PricingBackfillComplete(context.Background(), db)
-	if err != nil || complete {
-		t.Fatalf("backfill marked complete without fresh catalog: %v %v", complete, err)
+	if s.backfillDone {
+		t.Fatal("backfill marked complete without fresh catalog")
 	}
 }
 
@@ -87,4 +81,44 @@ func TestBackfillGLMAndManualMAI(t *testing.T) {
 		checkCost(t, read(t, db, model), .000015, "openrouter")
 	}
 	checkCost(t, read(t, db, "mai-code-1.1-flash"), .000044, "manual")
+}
+
+func TestManualPricesInvalidateCompletedBackfill(t *testing.T) {
+	db := seedtest.EmptyDB(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, priceBody)
+	}))
+	defer srv.Close()
+	now := time.Now().UTC()
+	service := func() *Service {
+		s := New(db, quiet(), nil)
+		s.now = func() time.Time { return now }
+		s.url = srv.URL
+		return s
+	}
+	insert(t, db, usage("local", "private"))
+	process(t, service())
+	if read(t, db, "local").Cost != nil {
+		t.Fatal("unexpected price before manual entry")
+	}
+	completion := func() int64 {
+		var stamp int64
+		if err := db.QueryRow("SELECT completed_at FROM pricing_jobs").Scan(&stamp); err != nil {
+			t.Fatal(err)
+		}
+		return stamp
+	}
+	first := completion()
+	now = now.Add(time.Hour)
+	process(t, service())
+	if completion() != first {
+		t.Fatal("unchanged manual prices should reuse the completed scan after restart")
+	}
+	s := service()
+	s.manual["private"] = manualPrice{Rates: rates{Prompt: .01, Completion: .02}, UpdatedAt: now}
+	process(t, s)
+	checkCost(t, read(t, db, "local"), 1.4, "manual")
+	if completion() != now.UnixMilli() || !s.fetched.Before(now) {
+		t.Fatal("changed manual prices should retry history without fetching a new catalog")
+	}
 }

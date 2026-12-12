@@ -22,20 +22,22 @@ const retryDelay = 5 * time.Minute
 // Service owns a single worker. Notify is safe to call concurrently after commits.
 // Construction makes no network requests; Run resumes queued pricing at startup.
 type Service struct {
-	db           *sql.DB
-	logger       *slog.Logger
-	notify       func()
-	wake         chan struct{}
-	client       *http.Client
-	url          string
-	now          func() time.Time
-	retryDelay   time.Duration
-	manual       map[string]manualPrice
-	catalog      catalog
-	fetched      time.Time
-	retryAt      time.Time
-	loaded       bool
-	backfillDone bool
+	db            *sql.DB
+	logger        *slog.Logger
+	notify        func()
+	wake          chan struct{}
+	client        *http.Client
+	url           string
+	now           func() time.Time
+	retryDelay    time.Duration
+	manual        map[string]manualPrice
+	catalog       catalog
+	fetched       time.Time
+	retryAt       time.Time
+	retryEarly    bool
+	missingModels map[string]bool
+	loaded        bool
+	backfillDone  bool
 }
 
 func New(db *sql.DB, logger *slog.Logger, notify func()) *Service {
@@ -88,18 +90,19 @@ func (s *Service) Run(ctx context.Context) {
 				retryTimer = nil
 				retry = nil
 			}
-			// A failed cold-cache fetch leaves paid rows pending. Wake again
-			// when its cooldown expires, even if no more telemetry arrives.
-			if ctx.Err() == nil && len(s.catalog) == 0 && !s.retryAt.IsZero() {
-				pending, err := storage.HasPendingPricing(ctx, s.db)
-				if err != nil {
-					s.logger.Warn("check pending pricing for retry", "error", err)
-				} else if pending {
-					delay := s.retryAt.Sub(s.now())
-					if delay < 0 {
-						delay = 0
+			// Cold-cache failures leave rows pending. An early refresh can
+			// fail after the triggering rows have already left the queue.
+			if ctx.Err() == nil && !s.retryAt.IsZero() {
+				retryNeeded := s.retryEarly
+				if len(s.catalog) == 0 {
+					pending, err := storage.HasPendingPricing(ctx, s.db)
+					if err != nil {
+						s.logger.Warn("check pending pricing for retry", "error", err)
 					}
-					retryTimer = time.NewTimer(delay)
+					retryNeeded = pending
+				}
+				if retryNeeded {
+					retryTimer = time.NewTimer(s.retryAt.Sub(s.now()))
 					retry = retryTimer.C
 				}
 			}
@@ -107,7 +110,7 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-func (s *Service) refresh(ctx context.Context) error {
+func (s *Service) refresh(ctx context.Context, maxAge time.Duration) error {
 	if !s.loaded {
 		body, fetched, err := storage.PricingCatalog(ctx, s.db)
 		if err != nil {
@@ -122,7 +125,7 @@ func (s *Service) refresh(ctx context.Context) error {
 		s.loaded = true
 	}
 	now := s.now()
-	if (!s.fetched.IsZero() && now.Before(s.fetched.Add(cacheTTL))) || now.Before(s.retryAt) {
+	if (!s.fetched.IsZero() && now.Before(s.fetched.Add(maxAge))) || now.Before(s.retryAt) {
 		return nil
 	}
 	// Failure cooldown also coalesces failed requests during an outage.
@@ -160,17 +163,21 @@ func (s *Service) refresh(ctx context.Context) error {
 		return err
 	}
 	s.catalog, s.fetched, s.retryAt = prices, fetched, time.Time{}
+	s.backfillDone = false
+	s.missingModels = nil
 	return nil
 }
 
-func (s *Service) enrich(g normalize.Generation) normalize.Generation {
+// enrich also reports a missing model price. Incomplete usage or invalid
+// rates alone should not trigger a catalog request.
+func (s *Service) enrich(g normalize.Generation) (normalize.Generation, bool) {
 	if g.CostReportedByHarness {
-		return g
+		return g, false
 	}
 	if freeModel(g.Model) {
 		zero := 0.0
 		g.Cost, g.CostSource = &zero, "free"
-		return g
+		return g, false
 	}
 	original := g
 	origin := "openrouter"
@@ -181,7 +188,7 @@ func (s *Service) enrich(g normalize.Generation) normalize.Generation {
 		}
 		// Existing estimates retain their original rates when telemetry is enriched.
 		if json.Unmarshal([]byte(g.PricingRates), &r) != nil {
-			return g
+			return g, false
 		}
 	} else {
 		id, matched, ok := s.catalog.match(g.Model)
@@ -190,7 +197,7 @@ func (s *Service) enrich(g normalize.Generation) normalize.Generation {
 			id = strings.TrimSpace(g.Model)
 			manual, found := s.manual[id]
 			if !found {
-				return g
+				return g, id != ""
 			}
 			matched, stamp, origin = manual.Rates, manual.UpdatedAt, "manual"
 		}
@@ -203,19 +210,34 @@ func (s *Service) enrich(g normalize.Generation) normalize.Generation {
 	if cost := estimate(g, r); cost != nil {
 		g.Cost, g.CostSource = cost, origin
 	} else {
-		return original
+		return original, false
 	}
-	return g
+	return g, false
 }
 
-func (s *Service) process(ctx context.Context) error {
-	if err := s.refresh(ctx); err != nil {
+func (s *Service) refreshOrUseCache(ctx context.Context, maxAge time.Duration) error {
+	if err := s.refresh(ctx, maxAge); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		s.logger.Warn("pricing catalog unavailable; using cached prices when available", "error", err)
 	}
+	return nil
+}
+
+func (s *Service) process(ctx context.Context) error {
+	// Give a failed early refresh one automatic retry. Further failures
+	// with a usable cache wait for another miss or normal expiration.
+	maxAge := cacheTTL
+	if s.retryEarly && !s.now().Before(s.retryAt) {
+		s.retryEarly = false
+		maxAge = s.retryDelay
+	}
+	if err := s.refreshOrUseCache(ctx, maxAge); err != nil {
+		return err
+	}
 	changed := false
+	missingPrice := false
 	defer func() {
 		if changed && s.notify != nil {
 			s.notify()
@@ -232,12 +254,11 @@ func (s *Service) process(ctx context.Context) error {
 		}
 		for _, g := range gens {
 			after = g.ID
-			// Keep pending paid records during a cold-cache outage for the
-			// next attempt. Once any catalog is available, unknown models are
-			// finalized as unknown: later refreshes do not revisit them, so
-			// the pending queue cannot grow without bound (newly listed
-			// models only price requests ingested after they appear).
-			enriched := s.enrich(g)
+			enriched, missing := s.enrich(g)
+			if missing && g.InputTokens != nil && g.OutputTokens != nil && !s.missingModels[strings.TrimSpace(g.Model)] {
+				missingPrice = true
+			}
+			// A cold-cache outage needs a retry even without more telemetry.
 			if len(s.catalog) == 0 && enriched.Cost == nil {
 				continue
 			}
@@ -248,8 +269,15 @@ func (s *Service) process(ctx context.Context) error {
 			changed = changed || updated
 		}
 	}
-	// The one-time historical job is isolated in backfill.go and can be removed
-	// along with this call after deployments have completed it.
+	// Coalesce misses across all pages. The persisted fetch time throttles
+	// successful refreshes across restarts, and retryAt throttles failures.
+	// Backfill includes the requests that triggered this refresh.
+	if missingPrice && len(s.catalog) > 0 {
+		if err := s.refreshOrUseCache(ctx, s.retryDelay); err != nil {
+			return err
+		}
+		s.retryEarly = !s.retryAt.IsZero()
+	}
 	if !s.backfillDone && !s.fetched.IsZero() && s.now().Before(s.fetched.Add(cacheTTL)) {
 		updated, err := s.backfill(ctx)
 		changed = changed || updated

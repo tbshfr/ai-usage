@@ -59,8 +59,8 @@ func TestMigrateTwiceIsNoop(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
-	if count != 13 {
-		t.Errorf("schema_migrations rows = %d, want 13", count)
+	if count != 14 {
+		t.Errorf("schema_migrations rows = %d, want 14", count)
 	}
 }
 

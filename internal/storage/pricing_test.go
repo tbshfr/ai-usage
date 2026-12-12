@@ -113,7 +113,7 @@ func TestPricingMigrationPreservesReportedZeroAndUnknown(t *testing.T) {
 	}
 	pending, err := PendingPricing(context.Background(), db, "")
 	if err != nil || len(pending) != 0 {
-		t.Fatalf("history must belong to one-time job: %v %v", pending, err)
+		t.Fatalf("history must stay out of the pending queue: %v %v", pending, err)
 	}
 	if _, err := db.Exec(`UPDATE generations SET cost_source = 'manual' WHERE id = 'unknown'`); err != nil {
 		t.Fatalf("pricing migration must allow manual estimates: %v", err)

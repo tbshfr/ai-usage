@@ -2,17 +2,23 @@ package pricing
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"strings"
 
 	"github.com/tbshfr/ai-usage/internal/storage"
 )
 
-// backfill runs once per database using the first available fresh catalog.
-// Unknown models remain unknown after completion; later catalog refreshes do
-// not revisit history. The marker is written only after all batches succeed.
-// To retire this job, remove this file, backfill_test.go, storage/pricing_backfill.go, the call
-// in service.go, and its backfillDone field. Keep migration 0005 for upgrades.
+// A change to either price source warrants another pass. Record completion
+// only after every page succeeds. Interrupted scans restart on the next wake.
 func (s *Service) backfill(ctx context.Context) (bool, error) {
-	done, err := storage.PricingBackfillComplete(ctx, s.db)
+	// JSON sorts map keys, so file ordering and formatting do not matter.
+	manual, err := json.Marshal(s.manual)
+	if err != nil {
+		return false, err
+	}
+	hash := sha256.Sum256(manual)
+	done, err := storage.PricingBackfillComplete(ctx, s.db, hash[:])
 	if err != nil {
 		return false, err
 	}
@@ -20,6 +26,9 @@ func (s *Service) backfill(ctx context.Context) (bool, error) {
 		s.backfillDone = true
 		return false, nil
 	}
+	// A bare ID miss scans the catalog. Resolve each unknown model only
+	// once per scan, even if it accounts for many pages of usage.
+	missing := make(map[string]bool)
 	changed := false
 	after := ""
 	for {
@@ -32,16 +41,30 @@ func (s *Service) backfill(ctx context.Context) (bool, error) {
 		}
 		for _, g := range gens {
 			after = g.ID
-			updated, err := storage.ApplyPricing(ctx, s.db, s.enrich(g))
+			model := strings.TrimSpace(g.Model)
+			if missing[model] && g.PricingRates == "" {
+				continue
+			}
+			enriched, unknown := s.enrich(g)
+			if unknown {
+				missing[model] = true
+			}
+			if enriched.Cost == nil {
+				continue
+			}
+			updated, err := storage.ApplyPricing(ctx, s.db, enriched)
 			if err != nil {
 				return changed, err
 			}
 			changed = changed || updated
 		}
 	}
-	if err := storage.CompletePricingBackfill(ctx, s.db, s.now()); err != nil {
+	if err := storage.CompletePricingBackfill(ctx, s.db, s.now(), hash[:]); err != nil {
 		return changed, err
 	}
+	// Repeated usage of models absent from this catalog should wait for
+	// normal expiration or a refresh triggered by another model.
+	s.missingModels = missing
 	s.backfillDone = true
 	return changed, nil
 }

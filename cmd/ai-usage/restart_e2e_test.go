@@ -103,8 +103,8 @@ func TestRestartPersistence(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&versions); err != nil {
 		t.Fatal(err)
 	}
-	if versions != 13 {
-		t.Errorf("schema_migrations rows = %d, want 13", versions)
+	if versions != 14 {
+		t.Errorf("schema_migrations rows = %d, want 14", versions)
 	}
 	var rows int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM generations`).Scan(&rows); err != nil {

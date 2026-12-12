@@ -115,12 +115,13 @@ func TestTokenArithmeticAndFreePrecedence(t *testing.T) {
 	}
 	s := New(nil, quiet(), nil)
 	for _, model := range []string{"vendor/model:free", "model-free", "modelfree", " model-FREE "} {
-		g := s.enrich(usage("free", model))
+		g, _ := s.enrich(usage("free", model))
 		checkCost(t, g, 0, "free")
 		g.Cost = ptr(3.0)
 		g.CostReportedByHarness = true
 		g.CostSource = "harness"
-		checkCost(t, s.enrich(g), 3, "harness")
+		g, _ = s.enrich(g)
+		checkCost(t, g, 3, "harness")
 	}
 	if freeModel("free-model") {
 		t.Fatal("prefix is not a free suffix")
@@ -599,5 +600,169 @@ func TestQwenMaxAlias(t *testing.T) {
 	c["qwen/qwen3.8-max"] = rates{Prompt: 1, Completion: 2}
 	if id, _, ok := c.match("qwen/qwen3.8-max"); !ok || id != "qwen/qwen3.8-max" {
 		t.Fatalf("exact ID lost priority: %s %v", id, ok)
+	}
+}
+
+func TestUnknownModelRefreshAndCooldown(t *testing.T) {
+	db := seedtest.EmptyDB(t)
+	now := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	var calls atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			fmt.Fprint(w, priceBody)
+		case 2:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			fmt.Fprint(w, `{"data":[{"id":"openai/future","pricing":{"prompt":"0.1","completion":"0.2"}}]}`)
+		}
+	}))
+	defer srv.Close()
+	notifications := 0
+	service := func() *Service {
+		s := New(db, quiet(), func() { notifications++ })
+		s.url = srv.URL
+		s.now = func() time.Time { return now }
+		return s
+	}
+	s := service()
+	insert(t, db, usage("first", "test"))
+	insert(t, db, usage("old", "future"))
+	process(t, s)
+	now = now.Add(5*time.Minute - time.Second)
+	s = service()
+	insert(t, db, usage("recent", "future"))
+	process(t, s)
+	if calls.Load() != 1 {
+		t.Fatal("fresh catalog should suppress a second fetch across restarts")
+	}
+
+	now = now.Add(time.Second)
+	incomplete := usage("incomplete", "test")
+	incomplete.OutputTokens = nil
+	insert(t, db, incomplete)
+	incomplete.ID, incomplete.Model = "incomplete-unknown", "unknown"
+	insert(t, db, incomplete)
+	insert(t, db, usage("blank", ""))
+	insert(t, db, usage("manual", "mai-code-1.1-flash"))
+	insert(t, db, usage("free", "other-free"))
+	reported := usage("reported", "future")
+	reported.Cost = ptr(0.0)
+	insert(t, db, reported)
+	process(t, s)
+	if calls.Load() != 1 {
+		t.Fatal("only an unknown model should trigger an early refresh")
+	}
+
+	insert(t, db, usage("miss", "future"))
+	insert(t, db, usage("other", "other"))
+	process(t, s)
+	now = now.Add(5*time.Minute - time.Second)
+	insert(t, db, usage("cooldown", "future"))
+	process(t, s)
+	if calls.Load() != 2 || read(t, db, "miss").Cost != nil {
+		t.Fatal("failed early refresh must respect the cooldown")
+	}
+
+	now = now.Add(time.Second)
+	notifications = 0
+	insert(t, db, usage("trigger", "openai/future"))
+	process(t, s)
+	if calls.Load() != 3 || notifications != 1 {
+		t.Fatalf("got %d fetches and %d notifications after recovery", calls.Load(), notifications)
+	}
+	for _, id := range []string{"old", "recent", "miss", "cooldown", "trigger"} {
+		g := read(t, db, id)
+		checkCost(t, g, 14, "openrouter")
+		if g.PricingModelID != "openai/future" || !g.PricingFetchedAt.Equal(now) {
+			t.Fatalf("wrong pricing provenance for %s", id)
+		}
+	}
+	checkCost(t, read(t, db, "first"), 1.5, "openrouter")
+	checkCost(t, read(t, db, "reported"), 0, "harness")
+	if pending, err := storage.HasPendingPricing(context.Background(), db); err != nil || pending {
+		t.Fatalf("unresolved models should leave the pending queue: pending=%v err=%v", pending, err)
+	}
+}
+
+func TestPersistentUnknownModelDoesNotKeepRefreshing(t *testing.T) {
+	db := seedtest.EmptyDB(t)
+	now := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	var calls atomic.Int64
+	var listed atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if listed.Load() {
+			fmt.Fprint(w, `{"data":[{"id":"local/llama3:8b","pricing":{"prompt":"0.1","completion":"0.2"}}]}`)
+			return
+		}
+		fmt.Fprint(w, priceBody)
+	}))
+	defer srv.Close()
+	s := New(db, quiet(), nil)
+	s.url = srv.URL
+	s.now = func() time.Time { return now }
+	for i := range 12 {
+		insert(t, db, usage(fmt.Sprintf("local-%d", i), "llama3:8b"))
+		process(t, s)
+		now = now.Add(5 * time.Minute)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("one hour of local usage caused %d fetches, want 1", got)
+	}
+	insert(t, db, usage("new", "another-local-model"))
+	process(t, s)
+	now = now.Add(5 * time.Minute)
+	insert(t, db, usage("again", "another-local-model"))
+	insert(t, db, usage("old", " llama3:8b "))
+	process(t, s)
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("want one early fetch for a new model, got %d total fetches", got)
+	}
+
+	now = now.Add(24 * time.Hour)
+	listed.Store(true)
+	insert(t, db, usage("daily", "llama3:8b"))
+	process(t, s)
+	if got := calls.Load(); got != 3 {
+		t.Fatalf("daily refresh: got %d fetches, want 3", got)
+	}
+	for _, id := range []string{"local-0", "local-11", "old", "daily"} {
+		checkCost(t, read(t, db, id), 14, "openrouter")
+	}
+}
+
+func TestWorkerRetriesFailedEarlyRefreshWithoutNewUsage(t *testing.T) {
+	db := seedtest.EmptyDB(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := storage.SavePricingCatalog(ctx, db, `{"vendor/old":{"prompt":1}}`, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	insert(t, db, usage("miss", "test"))
+	var calls atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprint(w, priceBody)
+	}))
+	defer srv.Close()
+	changed := make(chan struct{}, 1)
+	s := New(db, quiet(), func() { changed <- struct{}{} })
+	s.url = srv.URL
+	s.retryDelay = 25 * time.Millisecond
+	done := make(chan struct{})
+	go func() { defer close(done); s.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-changed:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("early refresh did not recover without new usage, got %d fetches", calls.Load())
+	}
+	checkCost(t, read(t, db, "miss"), 1.5, "openrouter")
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("got %d fetches, want one failed attempt and one retry", got)
 	}
 }

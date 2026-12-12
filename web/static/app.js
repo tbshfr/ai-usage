@@ -61,7 +61,8 @@ function syncFilterLinks(form) {
     const url = new URL(link.getAttribute('href'), window.location.href);
     const preset = link.closest('.presets');
     const own = preset ? ['range', 'rank_by'] : ['rank_by'];
-    const drop = preset ? ['range', 'bucket', 'from', 'to'] : ['conversation'];
+    // period_mode is left out so the saved mode, not a stale param, applies.
+    const drop = preset ? ['range', 'bucket', 'from', 'to', 'period_mode'] : ['conversation', 'period_mode'];
     const params = new URLSearchParams();
     for (const key of own) {
       if (url.searchParams.has(key)) params.set(key, url.searchParams.get(key));
@@ -93,6 +94,26 @@ document.addEventListener('change', e => {
   if (e.target === ungrouped && ungrouped.checked && group) group.value = '';
   syncTokenFilter(form);
 }, true);
+
+// The period mode is saved, so the dashboard reopens in the last chosen mode.
+// A period_mode in the address bar would override it on reload, so it is
+// dropped once the user picks a mode.
+document.addEventListener('change', e => {
+  if (!e.target.matches('#filter-bar [name="period_mode"]')) return;
+  window.dashboardSettings.save('periods', { mode: e.target.value });
+  const url = new URL(location.href);
+  if (!url.searchParams.has('period_mode')) return;
+  url.searchParams.delete('period_mode');
+  history.replaceState(history.state, '', url);
+});
+document.addEventListener('settingschange', e => {
+  if (e.detail.section !== 'periods') return;
+  const { mode } = window.dashboardSettings.settings.periods;
+  const input = document.querySelector(`#filter-bar [name="period_mode"][value="${mode}"]`);
+  if (!input || input.checked) return;
+  input.checked = true;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+});
 
 // The Trends fragment changes independently of its range links. Keep the
 // chosen leaderboard metric in those links when the selector changes in place.

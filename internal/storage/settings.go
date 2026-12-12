@@ -23,6 +23,8 @@ var (
 	BreakdownIDs = []string{"provider", "model", "source", "group", "token"}
 )
 
+var PeriodModes = []string{"rolling", "calendar"}
+
 var (
 	ErrUnknownSettingsSection = errors.New("unknown settings section")
 	ErrInvalidSettings        = errors.New("invalid settings")
@@ -48,17 +50,25 @@ type BackupSettings struct {
 	Timezone string `json:"timezone"`
 }
 
+// PeriodSettings chooses whether the dashboard's day, week, and month cards
+// cover calendar periods or the trailing 24 hours, 7 days, and 30 days.
+type PeriodSettings struct {
+	Mode string `json:"mode"`
+}
+
 type DashboardSettings struct {
 	Appearance AppearanceSettings `json:"appearance"`
 	Breakdowns BreakdownSettings  `json:"breakdowns"`
 	Setup      SetupSettings      `json:"setup"`
 	Backup     BackupSettings     `json:"backup"`
+	Periods    PeriodSettings     `json:"periods"`
 }
 
 func DefaultDashboardSettings() DashboardSettings {
 	return DashboardSettings{
 		Appearance: AppearanceSettings{Theme: "system", Color: "blue"},
 		Breakdowns: BreakdownSettings{Order: slices.Clone(BreakdownIDs), Hidden: []string{}},
+		Periods:    PeriodSettings{Mode: "rolling"},
 	}
 }
 
@@ -79,6 +89,8 @@ func newSection(name string) settingsSection {
 		return &SetupSettings{}
 	case "backup":
 		return &BackupSettings{}
+	case "periods":
+		return &PeriodSettings{}
 	}
 	return nil
 }
@@ -87,6 +99,7 @@ func (a *AppearanceSettings) apply(d *DashboardSettings) { d.Appearance = *a }
 func (b *BreakdownSettings) apply(d *DashboardSettings)  { d.Breakdowns = *b }
 func (s *SetupSettings) apply(d *DashboardSettings)      { d.Setup = *s }
 func (b *BackupSettings) apply(d *DashboardSettings)     { d.Backup = *b }
+func (p *PeriodSettings) apply(d *DashboardSettings)     { d.Periods = *p }
 
 func (a *AppearanceSettings) normalize() bool {
 	return slices.Contains(Themes, a.Theme) && slices.Contains(AccentColors, a.Color)
@@ -107,6 +120,10 @@ func (b *BreakdownSettings) normalize() bool {
 		b.Hidden = []string{}
 	}
 	return true
+}
+
+func (p *PeriodSettings) normalize() bool {
+	return slices.Contains(PeriodModes, p.Mode)
 }
 
 func isSubset(ids []string) bool {

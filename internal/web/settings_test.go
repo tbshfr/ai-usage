@@ -100,6 +100,7 @@ func TestSettingsRejectInvalidAndCrossOriginUpdates(t *testing.T) {
 		{"breakdowns", `{"order":["provider","model","source","group","token"],"hidden":["invalid"]}`},
 		{"breakdowns", `{"order":["provider","model","source","group","token"],"hidden":["model","model"]}`},
 		{"setup", `{"endpoint":"` + strings.Repeat("x", 9000) + `","auth":true}`},
+		{"periods", `{"mode":"weekly"}`},
 	} {
 		status, body, _ := do(t, srv, "PUT", "/settings/preferences/"+req.section, req.body, nil)
 		if status != http.StatusBadRequest {
@@ -277,6 +278,7 @@ func TestPagesFallBackFromInvalidStoredSettings(t *testing.T) {
 		"appearance": `{"theme":"dark","color":"rose","density":"compact"}`,
 		"breakdowns": `{"order":["retired"],"hidden":[]}`,
 		"setup":      `{"endpoint":"https://receiver.example/\"","auth":true}`,
+		"periods":    `{"mode":"weekly"}`,
 		"retired":    `{}`,
 	} {
 		if _, err := db.Exec(`INSERT INTO dashboard_settings(section, value) VALUES (?, ?)`, section, value); err != nil {
@@ -293,6 +295,8 @@ func TestPagesFallBackFromInvalidStoredSettings(t *testing.T) {
 	if settings.Appearance.Color != "rose" || !slices.Equal(settings.Breakdowns.Order, defaults.Breakdowns.Order) || settings.Setup != defaults.Setup {
 		t.Fatalf("invalid rows should fall back per section: %+v", settings)
 	}
+	_, body, _ = do(t, srv, "GET", "/", "", nil)
+	wantContains(t, body, `name="period_mode" value="rolling" autocomplete="off" checked`)
 }
 
 func TestSettingOptionsHaveLabels(t *testing.T) {

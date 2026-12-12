@@ -631,7 +631,7 @@ func TestDetailPage(t *testing.T) {
 	wantContains(t, body,
 		"gpt-4.1", "trace-c1", "span-c1", "conv-copilot",
 		"<dt>Cost</dt><dd>—</dd>", "Click to copy",
-		`href="/sessions?conversation=conv-copilot"`,
+		`href="/sessions?range=all&conversation=conv-copilot"`,
 		"Back to sessions",
 	)
 	if i, j := strings.Index(body, "<dt>Output tokens</dt>"), strings.Index(body, "<dt>Reasoning tokens</dt>"); i == -1 || j == -1 || j < i {

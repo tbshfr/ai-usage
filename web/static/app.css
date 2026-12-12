@@ -628,6 +628,20 @@ dl.detail {
 dl.detail dt { color: var(--muted); }
 dl.detail dd { margin: 0; font-variant-numeric: tabular-nums; }
 
+.detail-filter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: -6px 0 -6px 0.15rem;
+  vertical-align: middle;
+  border-radius: var(--radius-input);
+  color: var(--muted);
+}
+.detail-filter:hover, .detail-filter:focus-visible { color: var(--text); background: var(--panel-hover); text-decoration: none; }
+.detail-filter .icon { width: 16px; height: 16px; }
+
 footer { text-align: center; padding: 1rem; }
 
 /* Login page (moved from the template so the CSP can stay style-src 'self'). */

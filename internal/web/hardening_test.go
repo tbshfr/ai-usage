@@ -132,8 +132,8 @@ func TestDetailShowsToken(t *testing.T) {
 		want []string
 	}{
 		{"work", []string{
-			fmt.Sprintf(`<dt>OTLP token</dt><dd>laptop <a class="muted" href="/sessions?token=%d"`, workID),
-			`<dt>Token group</dt><dd>work &amp; co <a class="muted" href="/sessions?group=work%20%26%20co"`,
+			fmt.Sprintf(`<dt>OTLP token</dt><dd>laptop <a class="detail-filter" href="/sessions?token=%d"`, workID),
+			`<dt>Token group</dt><dd>work &amp; co <a class="detail-filter" href="/sessions?group=work%20%26%20co"`,
 		}},
 		{"lone", []string{
 			`<dt>OTLP token</dt><dd>lone <span class="muted">(revoked)</span>`,

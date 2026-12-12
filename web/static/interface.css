@@ -44,7 +44,7 @@ main { --main-pad-y: 2.5rem; --main-pad-x: clamp(1.5rem, 3vw, 3.5rem); width: ca
 .filter-choice { border-radius: var(--radius-input); }
 .filter-choice span { border-radius: 4px; }
 .filter-choice input:checked + span, .filterbar .presets a.active, .tab.active { color: var(--color-accent-ink); box-shadow: none; }
-.filterbar .presets a, .tab { border-radius: var(--radius-input); white-space: nowrap; }
+.tab { border-radius: var(--radius-input); white-space: nowrap; }
 .panel, .heatmap-panel, .stat-card, .conv-card, table, .token-inventory, .leaderboard-panel, dl.detail { border-radius: var(--radius-card); box-shadow: var(--shadow-panel); }
 .stat-card, .conv-card { transition: transform var(--dur-short) var(--ease-out), border-color var(--dur-short), box-shadow var(--dur-short); }
 .stat-card:hover, .conv-card:hover { box-shadow: var(--shadow-panel); }
@@ -151,7 +151,7 @@ dialog.detail-dialog::backdrop, dialog.token-dialog::backdrop { background: var(
   html { scroll-padding-top: calc(64px + var(--page-heading-stuck)); }
   main { --page-heading-stuck: calc(44px + 2 * var(--space-md)); padding-top: 0; }
   .page-heading { position: sticky; top: calc(64px + var(--space-md) - var(--main-pad-y)); z-index: 11; height: calc(var(--main-pad-y) + 44px + var(--space-md)); margin: 0 calc(-1 * var(--main-pad-x)); padding: var(--main-pad-y) var(--main-pad-x) var(--space-md); background: var(--bg); }
-  .page-heading + :not(.filterbar) { margin-top: var(--space-md); }
+  .page-heading + :not(.filterbar, :empty) { margin-top: var(--space-md); }
   .filterbar { position: sticky; top: calc(64px + var(--page-heading-stuck) - var(--space-md)); z-index: 12; margin-inline: calc(-1 * var(--main-pad-x)); padding: var(--space-md) var(--main-pad-x) var(--space-lg); background: var(--bg); }
   .page-heading::after, .filterbar::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: var(--space-md); background: linear-gradient(var(--bg), transparent); opacity: 0; pointer-events: none; }
   @supports (animation-timeline: scroll()) {
@@ -219,14 +219,12 @@ dialog.detail-dialog::backdrop, dialog.token-dialog::backdrop { background: var(
 .filterbar .custom-select-trigger:hover { background: var(--panel-hover); border-color: var(--muted); }
 .filterbar .custom-select-trigger[aria-expanded="true"] { border-color: var(--accent); background: var(--panel); }
 .filterbar .presets { padding: var(--space-xs); gap: var(--space-xs); border: 1px solid var(--border); border-radius: var(--radius-input); background: var(--panel-hover); }
-.filterbar .presets a { justify-content: center; min-height: 36px; padding: var(--space-xs) var(--space-md); font-size: var(--text-sm); border: 1px solid transparent; }
-.filterbar .presets a.active { background: var(--panel); color: var(--accent); border-color: var(--border); box-shadow: var(--shadow-panel); }
-.filterbar .presets a:hover { background: var(--panel); color: var(--text); }
-.filterbar .presets a.active:hover { color: var(--accent); }
 .filter-choice { gap: var(--space-xs); padding: var(--space-xs); border-color: var(--border); border-radius: var(--radius-input); background: var(--panel-hover); }
 .filter-choice legend { white-space: nowrap; font-size: var(--text-xs); }
 .filter-choice span { display: flex; align-items: center; justify-content: center; min-height: 36px; padding: var(--space-xs) var(--space-sm); border-radius: 4px; font-size: var(--text-sm); }
-.filter-choice input:checked + span { background: var(--panel); color: var(--accent); border-color: var(--border); box-shadow: var(--shadow-panel); font-weight: 600; }
+.filterbar .presets a, .filter-period span { justify-content: center; min-height: 36px; padding: var(--space-xs) var(--space-md); font-size: var(--text-sm); border: 1px solid transparent; border-radius: var(--radius-input); white-space: nowrap; }
+.filterbar .presets a:hover { background: var(--panel); color: var(--text); }
+.filterbar .presets a.active, .filter-choice input:checked + span { background: var(--panel); color: var(--accent); border-color: var(--border); box-shadow: var(--shadow-panel); font-weight: 600; }
 .filter-choice label.disabled span { text-decoration: none; }
 .filterbar .presets a, .filter-choice span { flex-direction: column; }
 .tab { text-align: center; }

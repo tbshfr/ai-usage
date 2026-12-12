@@ -375,6 +375,26 @@ func TestPeriodDetailCostEstimatedIsDisjointFromKnown(t *testing.T) {
 	wantContains(t, body, "≈ $2.8500 (7 known, 1 estimated, 12 without cost data)")
 }
 
+func TestTrendsAllUsesMatchingHistoryForGrouping(t *testing.T) {
+	db := seedtest.DB(t)
+	now := time.Now()
+	if _, err := db.Exec(`UPDATE generations SET timestamp = ?`, now.Add(-14*24*time.Hour).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE generations SET timestamp = ? WHERE source = 'opencode'`, now.Add(-3*time.Hour).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	srv := newServerFromDB(t, db)
+	defer srv.Close()
+
+	_, body := get(t, srv.URL+"/trends?range=all")
+	wantContains(t, body, `value="hour" disabled`, `value="day" checked`, `value="week">`)
+	_, body = get(t, srv.URL+"/trends?range=all&source=opencode")
+	wantContains(t, body, `value="hour" checked`, `value="day">`, `value="week">`)
+	_, body = get(t, srv.URL+"/fragments/trends?range=all&source=opencode&bucket=day")
+	wantContains(t, body, `"span":86400`)
+}
+
 func TestTrendsPageAndFragment(t *testing.T) {
 	srv := newServer(t)
 	defer srv.Close()

@@ -686,7 +686,19 @@ func (s *server) trendsData(r *http.Request) (*pageData, error) {
 	if metric != storage.RankTokens {
 		u.RankBy = string(metric)
 	}
-	bucket, err := trendBucketParam(r, f)
+	// Size all-time groupings from the first matching request without
+	// changing the bounds of the underlying queries.
+	groupingRange := f
+	if f.From.IsZero() {
+		first, err := storage.Earliest(r.Context(), s.db, f)
+		if err != nil {
+			return nil, err
+		}
+		if first != nil {
+			groupingRange.From = *first
+		}
+	}
+	bucket, err := trendBucketParam(r, groupingRange)
 	if err != nil {
 		return nil, err
 	}
@@ -701,7 +713,7 @@ func (s *server) trendsData(r *http.Request) (*pageData, error) {
 		}
 	}
 	d.Charts.Bucket = bucket
-	d.Charts.Buckets = trendBucketOptions(f, bucket)
+	d.Charts.Buckets = trendBucketOptions(groupingRange, bucket)
 	ranks, err := storage.TopModels(r.Context(), s.db, f, metric)
 	if err != nil {
 		return nil, err

@@ -101,6 +101,25 @@ FROM api_tokens ORDER BY group_name, name, id`)
 	return out, rows.Err()
 }
 
+// TokenByID returns one token, active or revoked, or ErrTokenNotFound.
+func TokenByID(ctx context.Context, db *sql.DB, id int64) (Token, error) {
+	t := Token{ID: id}
+	var created int64
+	var lastUsed, revoked sql.NullInt64
+	err := db.QueryRowContext(ctx, `SELECT name, group_name, hint, created_at, last_used_at, revoked_at
+FROM api_tokens WHERE id = ?`, id).Scan(&t.Name, &t.Group, &t.Hint, &created, &lastUsed, &revoked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Token{}, ErrTokenNotFound
+	}
+	if err != nil {
+		return Token{}, fmt.Errorf("token by id: %w", err)
+	}
+	t.CreatedAt = time.UnixMilli(created).UTC()
+	t.LastUsed = nullTime(lastUsed)
+	t.RevokedAt = nullTime(revoked)
+	return t, nil
+}
+
 func nullTime(v sql.NullInt64) *time.Time {
 	if !v.Valid {
 		return nil

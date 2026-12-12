@@ -2,7 +2,9 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -97,3 +99,54 @@ func TestDetailRendersSparseTokens(t *testing.T) {
 }
 
 func ptr64(v int64) *int64 { return &v }
+
+func TestDetailShowsToken(t *testing.T) {
+	ctx := context.Background()
+	db := seedtest.EmptyDB(t)
+	workID, err := storage.CreateToken(ctx, db, "laptop", "work & co", sha256.Sum256([]byte("a")), "aaaa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	loneID, err := storage.CreateToken(ctx, db, "lone", "", sha256.Sum256([]byte("b")), "bbbb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.RevokeToken(ctx, db, loneID); err != nil {
+		t.Fatal(err)
+	}
+	ts := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	for _, g := range []normalize.Generation{
+		{ID: "work", Timestamp: ts, Source: normalize.SourceOpenCode, SpanID: "s1", TokenID: workID},
+		{ID: "lone", Timestamp: ts, Source: normalize.SourceOpenCode, SpanID: "s2", TokenID: loneID},
+		{ID: "anon", Timestamp: ts, Source: normalize.SourceOpenCode, SpanID: "s3"},
+		{ID: "gone", Timestamp: ts, Source: normalize.SourceOpenCode, SpanID: "s4", TokenID: 999},
+	} {
+		if _, err := storage.InsertGeneration(ctx, db, g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := serverOnDB(t, db)
+
+	cases := []struct {
+		id   string
+		want []string
+	}{
+		{"work", []string{
+			fmt.Sprintf(`<dt>OTLP token</dt><dd>laptop <a class="muted" href="/sessions?token=%d"`, workID),
+			`<dt>Token group</dt><dd>work &amp; co <a class="muted" href="/sessions?group=work%20%26%20co"`,
+		}},
+		{"lone", []string{
+			`<dt>OTLP token</dt><dd>lone <span class="muted">(revoked)</span>`,
+			"<dt>Token group</dt><dd>—</dd>",
+		}},
+		{"anon", []string{"<dt>OTLP token</dt><dd>Unauthenticated</dd>", "<dt>Token group</dt><dd>—</dd>"}},
+		{"gone", []string{"<dt>OTLP token</dt><dd>Unknown token #999</dd>"}},
+	}
+	for _, c := range cases {
+		status, body := get(t, srv.URL+"/sessions/generation-details/"+c.id)
+		if status != http.StatusOK {
+			t.Fatalf("%s: status %d", c.id, status)
+		}
+		wantContains(t, body, c.want...)
+	}
+}

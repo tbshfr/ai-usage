@@ -25,6 +25,8 @@
   <dt>Agent</dt><dd>{{or .D.AgentName "—"}}</dd>
   <dt>Git repo</dt><dd>{{or .D.GitRepo "—"}}</dd>
   <dt>Git branch</dt><dd>{{or .D.GitBranch "—"}}</dd>
+  <dt>OTLP token</dt><dd>{{with .DToken}}{{.Name}}{{if not .Active}} <span class="muted">(revoked)</span>{{end}} <a class="muted" href="/sessions?token={{.ID}}" title="Show this token's requests">filter</a>{{else}}{{if .D.TokenID}}Unknown token #{{.D.TokenID}}{{else}}Unauthenticated{{end}}{{end}}</dd>
+  <dt>Token group</dt><dd>{{with .DToken}}{{if .Group}}{{.Group}} <a class="muted" href="/sessions?group={{.Group}}" title="Show this group's requests">filter</a>{{else}}—{{end}}{{else}}—{{end}}</dd>
   <dt>Conversation ID</dt><dd>{{copyID .D.ConversationID}}{{if .D.ConversationID}} <a class="muted" href="/sessions?conversation={{.D.ConversationID}}" title="Show this conversation's requests">filter</a>{{end}}</dd>
   <dt>Trace ID</dt><dd>{{copyID .D.TraceID}}</dd>
   <dt>Span ID</dt><dd>{{copyID .D.SpanID}}</dd>

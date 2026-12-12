@@ -5,6 +5,7 @@ package web
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -180,9 +181,10 @@ type pageData struct {
 	Tokens      tokensView
 	Reasons     *reasonsDetailView
 	D           *normalize.Generation
-	View        string        // sessions page: "sessions" or "requests"
-	SortOrder   storage.Order // sessions page list sort
-	SortAsc     linkPair      // fragment + page URLs for the oldest-first toggle
+	DToken      *storage.Token // token that authenticated D's export; nil when unauthenticated or unknown
+	View        string         // sessions page: "sessions" or "requests"
+	SortOrder   storage.Order  // sessions page list sort
+	SortAsc     linkPair       // fragment + page URLs for the oldest-first toggle
 	SortDesc    linkPair
 	SessionsTab string // sessions tab link ("" hides the tabs)
 	RequestsTab string // all-requests tab link ("" hides the tabs)
@@ -1388,6 +1390,16 @@ func (s *server) detail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := &pageData{Title: "Generation " + g.ID, Active: "sessions", D: g}
+	if g.TokenID != 0 {
+		tok, err := storage.TokenByID(r.Context(), s.db, g.TokenID)
+		switch {
+		case err == nil:
+			d.DToken = &tok
+		case !errors.Is(err, storage.ErrTokenNotFound):
+			writeErr(w, err)
+			return
+		}
+	}
 	s.render(w, r, "detail", d)
 }
 

@@ -291,6 +291,7 @@ type heatmapMonth struct {
 
 type heatmapCell struct {
 	Label  string
+	Day    string // YYYY-MM-DD, the period-detail day parameter
 	Tokens int64
 	Level  int
 	Future bool
@@ -493,10 +494,13 @@ func (s *server) fragDashboardStats(w http.ResponseWriter, r *http.Request) {
 }
 
 // fragPeriodDetail swaps the inline detail expansion under the dashboard
-// cards. A missing period param renders an empty body (the close button).
+// cards. A day param (YYYY-MM-DD, from a heatmap cell) shows that whole UTC
+// day instead of a period. A missing period and day renders an empty body
+// (the close button).
 func (s *server) fragPeriodDetail(w http.ResponseWriter, r *http.Request) {
 	period := r.URL.Query().Get("period")
-	if period == "" {
+	day := r.URL.Query().Get("day")
+	if period == "" && day == "" {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
@@ -506,6 +510,21 @@ func (s *server) fragPeriodDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := &pageData{}
+	if day != "" {
+		from, err := time.Parse("2006-01-02", day)
+		if err != nil {
+			http.Error(w, "invalid day "+day+" (want YYYY-MM-DD)", http.StatusBadRequest)
+			return
+		}
+		sum, err := storage.Summary(r.Context(), s.db, u.dims(from, from.AddDate(0, 0, 1)))
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		d.Detail = &periodDetailView{Period: "day", Label: from.Format("Mon, Jan 2, 2006"), S: sum}
+		s.renderFrag(w, r, "period-detail", d)
+		return
+	}
 	modes, err := s.parsePeriodModes(w, r, d)
 	if err != nil {
 		writeErr(w, err)
@@ -648,6 +667,7 @@ func (s *server) heatmap(ctx context.Context, u uiFilter) (heatmapView, error) {
 		month := &v.Months[len(v.Months)-1]
 		month.Cells = append(month.Cells, heatmapCell{
 			Label:  day.Format("Mon, Jan 2, 2006"),
+			Day:    day.Format("2006-01-02"),
 			Tokens: tokens, Level: level, Future: day.After(today),
 		})
 	}

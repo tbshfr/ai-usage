@@ -189,6 +189,51 @@ func TestRolling24hWindowCountsAcrossMidnight(t *testing.T) {
 	wantContains(t, body, `<div class="stat-mid">21,021</div>`)
 }
 
+// TestHeatmapDayDetail seeds rows on two UTC days: a heatmap cell links to
+// its day, and the day detail counts only that whole day.
+func TestHeatmapDayDetail(t *testing.T) {
+	db := seedtest.EmptyDB(t)
+	day := startOfDay(time.Now().UTC()).AddDate(0, 0, -3)
+	rows := []struct {
+		ts     time.Time
+		tokens int64
+	}{
+		{day.Add(time.Minute), 1001},
+		{day.Add(23*time.Hour + 59*time.Minute), 20020},
+		{day.Add(-time.Minute), 300300},
+		{day.Add(24 * time.Hour), 4000400},
+	}
+	for i, r := range rows {
+		if _, err := storage.InsertGeneration(context.Background(), db, normalize.Generation{
+			ID: fmt.Sprintf("g%d", i), Timestamp: r.ts, Source: "opencode", ServiceName: "opencode",
+			Provider: "anthropic", Model: "claude-haiku-4-5", InputTokens: seedtest.IP(r.tokens),
+			TraceID: fmt.Sprintf("t%d", i), SpanID: fmt.Sprintf("s%d", i),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := newServerFromDB(t, db)
+	defer srv.Close()
+
+	iso := day.Format("2006-01-02")
+	_, body := get(t, srv.URL+"/")
+	wantContains(t, body, `hx-get="/fragments/period-detail?day=`+iso+`"`)
+
+	status, body := get(t, srv.URL+"/fragments/period-detail?day="+iso)
+	if status != http.StatusOK {
+		t.Fatalf("status %d", status)
+	}
+	wantContains(t, body, day.Format("Mon, Jan 2, 2006")+" &mdash; details", "21,021")
+	wantNotContains(t, body, "321,321", "4,021,421")
+
+	_, body = get(t, srv.URL+"/fragments/period-detail?day="+iso+"&source=copilot")
+	wantNotContains(t, body, "21,021")
+
+	if status, _ = get(t, srv.URL+"/fragments/period-detail?day=nonsense"); status != http.StatusBadRequest {
+		t.Errorf("invalid day status %d, want 400", status)
+	}
+}
+
 func TestParseFilterDefaultsToRolling24h(t *testing.T) {
 	for _, rng := range []string{"", "24h", "today"} {
 		req := httptest.NewRequest(http.MethodGet, "/trends?range="+rng, nil)

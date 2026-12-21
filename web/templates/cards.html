@@ -25,7 +25,7 @@
           <div class="heatmap-month-label">{{.Label}}</div>
           <div class="heatmap-grid">
             {{range .Padding}}<span aria-hidden="true"></span>{{end}}
-            {{range .Cells}}{{if .Future}}<span class="heatmap-cell level-0 future" aria-hidden="true"></span>{{else}}<button type="button" class="heatmap-cell level-{{.Level}}" data-date="{{.Label}}" data-tokens="{{commas .Tokens}}" aria-label="{{.Label}}: {{commas .Tokens}} tokens"></button>{{end}}{{end}}
+            {{range .Cells}}{{if .Future}}<span class="heatmap-cell level-0 future" aria-hidden="true"></span>{{else}}<button type="button" class="heatmap-cell level-{{.Level}}" data-date="{{.Label}}" data-tokens="{{commas .Tokens}}" aria-label="{{.Label}}: {{commas .Tokens}} tokens, show details" hx-get="/fragments/period-detail?day={{.Day}}" hx-target="#period-detail" hx-include="#filter-bar"></button>{{end}}{{end}}
           </div>
         </div>{{end}}
       </div>

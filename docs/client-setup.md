@@ -57,8 +57,19 @@ stop in a resumed conversation includes its existing calls. Timestamps
 reflect collection time, so earlier calls count toward the day of collection.
 The database format is undocumented and may change with CLI updates.
 
-Only the model, session and response IDs, token counts, timestamp and event
-labels leave the machine. The hook keeps its position and unsent usage in
+The hook sends model and token counts, session and response IDs, collection
+time and event labels. It also reports generation duration and reasoning
+effort when available. Agent shows `main` or `subagent` based on the root
+conversation ID. The hook does not send prompts or response text.
+
+To include Git details, add `"include_git": true` to `antigravity.json`.
+This requires Git on the CLI machine. The hook sends the local repository
+name and current branch from the agent's working directory at stop time.
+It omits remote URLs, absolute paths and the branch for a detached HEAD.
+Earlier calls collected on a resumed conversation share that snapshot.
+
+After upgrading the server, download the updated script again to collect
+these fields on new calls. The hook keeps its position and unsent usage in
 `~/.config/ai-usage/antigravity.sqlite`. Failed deliveries retry on the next
 stop. To retry manually, run `python3 -I ~/.config/ai-usage/antigravity.py --flush`.
 Remove the hook entry to stop collection.

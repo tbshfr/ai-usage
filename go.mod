@@ -6,7 +6,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.51.1
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.2
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2
-	github.com/aws/smithy-go v1.31.2
+	github.com/aws/smithy-go v1.32.1
 	go.opentelemetry.io/collector/pdata v1.73.0
 	go.opentelemetry.io/proto/otlp v1.12.0
 	google.golang.org/grpc v1.86.0

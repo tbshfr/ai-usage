@@ -141,8 +141,9 @@ def conversation_directory(home, hook, session):
     transcript = hook.get("transcriptPath")
     if isinstance(transcript, str) and transcript:
         path = Path(transcript).expanduser()
-        suffix = ("brain", session, ".system_generated", "logs", "transcript.jsonl")
-        if path.is_absolute() and path.parts[-len(suffix):] == suffix:
+        suffix = ("brain", session, ".system_generated", "logs", path.name)
+        if (path.is_absolute() and path.name in ("transcript.jsonl", "transcript_full.jsonl")
+                and path.parts[-len(suffix):] == suffix):
             return path.parents[len(suffix) - 1] / "conversations"
     return home / ".gemini/antigravity-cli/conversations"
 

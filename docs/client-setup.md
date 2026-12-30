@@ -51,9 +51,16 @@ The hook was tested with Antigravity CLI 1.6.6 on Linux.
    ```
 
 After a turn, check **Sessions → Requests**. Each stop reads new
-`gen_metadata` rows from the current conversation's SQLite database under
-`~/.gemini/antigravity-cli/conversations/` in read-only mode. The first
-stop in a resumed conversation includes its existing calls. Timestamps
+`gen_metadata` rows from the current conversation's SQLite database in
+read-only mode. The hook locates the profile's `conversations/` directory
+from `transcriptPath` without reading the transcript. If the path is missing
+or unrecognized, it uses `~/.gemini/antigravity-cli/conversations/`.
+
+For hosts that launch `agy acp` with a separate `--gemini-dir`, check whether
+they load your global hooks. If they don't, merge the same Stop hook into
+`<gemini-dir>/config/hooks.json` on the machine running the agent.
+
+The first stop in a resumed conversation includes its existing calls. Timestamps
 reflect collection time, so earlier calls count toward the day of collection.
 The database format is undocumented and may change with CLI updates.
 

@@ -20,13 +20,26 @@ func TestAntigravityStopHook(t *testing.T) {
 	if err != nil {
 		t.Skip("requires Python 3")
 	}
+	t.Run("default CLI without transcript path", func(t *testing.T) {
+		testAntigravityStopHook(t, python, false)
+	})
+	t.Run("isolated ACP profile", func(t *testing.T) {
+		testAntigravityStopHook(t, python, true)
+	})
+}
+
+func testAntigravityStopHook(t *testing.T, python string, isolated bool) {
 	home := t.TempDir()
 	repo := filepath.Join(home, "example")
 	if out, err := exec.Command("git", "init", "-b", "feature/details", repo).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v: %s", err, out)
 	}
 	config := filepath.Join(home, ".config", "ai-usage")
-	conversations := filepath.Join(home, ".gemini", "antigravity-cli", "conversations")
+	appData := filepath.Join(home, ".gemini", "antigravity-cli")
+	if isolated {
+		appData = filepath.Join(home, "Orca Data", "agy-sessions", "slot")
+	}
+	conversations := filepath.Join(appData, "conversations")
 	for _, dir := range []string{config, conversations} {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
@@ -63,7 +76,11 @@ func TestAntigravityStopHook(t *testing.T) {
 	run := func(args ...string) {
 		cmd := exec.Command(python, append([]string{"-I", "../../web/public/integrations/antigravity.py"}, args...)...)
 		cmd.Env = append(os.Environ(), "HOME="+home, "USERPROFILE="+home, "NO_PROXY=127.0.0.1", "no_proxy=127.0.0.1")
-		payload, err := json.Marshal(map[string]string{"conversationId": session, "rootConversationId": root, "cwd": repo})
+		hook := map[string]string{"conversationId": session, "rootConversationId": root, "cwd": repo}
+		if isolated {
+			hook["transcriptPath"] = filepath.Join(appData, "brain", session, ".system_generated", "logs", "transcript.jsonl")
+		}
+		payload, err := json.Marshal(hook)
 		if err != nil {
 			t.Fatal(err)
 		}

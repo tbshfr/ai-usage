@@ -136,6 +136,17 @@ def record(data, session, timestamp, context):
             "attributes": [attribute(k, v) for k, v in attrs.items()]}
 
 
+def conversation_directory(home, hook, session):
+    # ACP hosts can give each chat its own app data directory.
+    transcript = hook.get("transcriptPath")
+    if isinstance(transcript, str) and transcript:
+        path = Path(transcript).expanduser()
+        suffix = ("brain", session, ".system_generated", "logs", "transcript.jsonl")
+        if path.is_absolute() and path.parts[-len(suffix):] == suffix:
+            return path.parents[len(suffix) - 1] / "conversations"
+    return home / ".gemini/antigravity-cli/conversations"
+
+
 def collect(state, directory, session, context):
     path = directory / (session + ".db")
     source = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1)
@@ -205,8 +216,8 @@ def main():
         if sys.argv[1:] != ["--flush"]:
             hook = json.load(sys.stdin)
             session = str(uuid.UUID(hook["conversationId"]))
-            collect(state, home / ".gemini/antigravity-cli/conversations", session,
-                    hook_context(hook, config))
+            directory = conversation_directory(home, hook, session)
+            collect(state, directory, session, hook_context(hook, config))
         flush(state, config)
     finally:
         state.close()

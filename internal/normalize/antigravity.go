@@ -1,6 +1,8 @@
 package normalize
 
 import (
+	"time"
+
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/plog"
 )
@@ -24,13 +26,22 @@ func fromAntigravityLog(resource pcommon.Map, lr plog.LogRecord) (Generation, bo
 		return Generation{}, true, err
 	}
 	g := Generation{
-		ID:             id,
-		Source:         SourceAntigravity,
-		ServiceName:    serviceName(resource),
-		Provider:       "google",
-		Model:          model,
-		ConversationID: session,
-		Timestamp:      lr.Timestamp().AsTime().UTC(),
+		ID:              id,
+		AgentName:       firstString(a, "gen_ai.agent.name"),
+		GitRepo:         firstString(a, "git.repository"),
+		GitBranch:       firstString(a, "git.branch"),
+		ReasoningEffort: firstString(a, "effort"),
+		Source:          SourceAntigravity,
+		ServiceName:     serviceName(resource),
+		Provider:        "google",
+		Model:           model,
+		ConversationID:  session,
+		Timestamp:       lr.Timestamp().AsTime().UTC(),
+	}
+	if ms, err := checkedTokenAttr(a, "duration_ms"); err != nil {
+		return Generation{}, true, err
+	} else if ms != nil {
+		g.Duration = time.Duration(*ms) * time.Millisecond
 	}
 	for key, dst := range map[string]**int64{
 		"input_tokens":          &g.InputTokens,

@@ -2,7 +2,9 @@
 """Send Antigravity CLI generation metadata to ai-usage from a Stop hook."""
 
 import json
+import re
 import sqlite3
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -48,7 +50,49 @@ def attribute(key, value):
     return {"key": key, "value": {kind: str(value)}}
 
 
-def record(data, session, timestamp):
+def duration_ns(data):
+    parts = fields(data)
+    seconds, nanos = parts.get(1, 0), parts.get(2, 0)
+    if not isinstance(seconds, int) or not isinstance(nanos, int) or nanos >= 1_000_000_000:
+        raise ValueError("invalid duration")
+    return seconds * 1_000_000_000 + nanos
+
+
+def git_context(cwd):
+    if not isinstance(cwd, str) or not Path(cwd).is_absolute():
+        return {}
+    try:
+        # Use local names only. Remote URLs may contain credentials.
+        def git(*args):
+            return subprocess.run(
+                ["git", "-C", cwd, *args], capture_output=True,
+                text=True, timeout=1, check=True,
+            ).stdout.rstrip("\n")
+
+        root, common = git("rev-parse", "--show-toplevel", "--git-common-dir").splitlines()
+        git_dir = Path(cwd, common).resolve()
+        repo = git_dir.parent.name if git_dir.name == ".git" else Path(root).name
+        attrs = {"git.repository": repo}
+        try:
+            attrs["git.branch"] = git("symbolic-ref", "--quiet", "--short", "HEAD")
+        except subprocess.CalledProcessError:
+            pass  # Detached HEAD.
+        return attrs
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+
+
+def hook_context(hook, config):
+    attrs = {}
+    root = hook.get("rootConversationId")
+    if root:
+        attrs["gen_ai.agent.name"] = "main" if root == hook["conversationId"] else "subagent"
+    if config.get("include_git") is True:
+        attrs.update(git_context(hook.get("cwd")))
+    return attrs
+
+
+def record(data, session, timestamp, context):
     # agy 1.6.6 GeneratorMetadata.chatModel. Never serialize the raw message.
     model = fields(fields(data)[1])
     usage = fields(model[4])
@@ -63,6 +107,7 @@ def record(data, session, timestamp):
     if not model[19] or not usage[11]:
         raise ValueError("missing generation identity")
     attrs = {
+        **context,
         "event.name": "antigravity.generation",
         "session.id": session,
         "request_id": usage[11].decode(),
@@ -73,11 +118,36 @@ def record(data, session, timestamp):
         "cache_read_tokens": usage.get(5, 0),
         "reasoning_tokens": usage.get(9, 0),
     }
+    label = model.get(21)
+    if isinstance(label, bytes):
+        match = re.search(rb"\((none|low|medium|high|xhigh|max)\)$", label, re.I)
+        if match:
+            attrs["effort"] = match[1].decode().lower()
+
+    # Fields 11 and 12 cover start to first token and first token to completion.
+    if isinstance(model.get(11), bytes) and isinstance(model.get(12), bytes):
+        try:
+            ms = (duration_ns(model[11]) + duration_ns(model[12])) // 1_000_000
+            if 0 < ms <= 1_000_000_000:
+                attrs["duration_ms"] = ms
+        except (ValueError, TypeError, IndexError):
+            pass
     return {"timeUnixNano": str(timestamp),
             "attributes": [attribute(k, v) for k, v in attrs.items()]}
 
 
-def collect(state, directory, session):
+def conversation_directory(home, hook, session):
+    # ACP hosts can give each chat its own app data directory.
+    transcript = hook.get("transcriptPath")
+    if isinstance(transcript, str) and transcript:
+        path = Path(transcript).expanduser()
+        suffix = ("brain", session, ".system_generated", "logs", "transcript.jsonl")
+        if path.is_absolute() and path.parts[-len(suffix):] == suffix:
+            return path.parents[len(suffix) - 1] / "conversations"
+    return home / ".gemini/antigravity-cli/conversations"
+
+
+def collect(state, directory, session, context):
     path = directory / (session + ".db")
     source = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1)
     try:
@@ -89,7 +159,7 @@ def collect(state, directory, session):
             for idx, data in source.execute(
                     "SELECT idx, data FROM gen_metadata WHERE idx > ? ORDER BY idx", (last,)):
                 try:
-                    log = record(data, session, timestamp)
+                    log = record(data, session, timestamp, context)
                 except (KeyError, ValueError, IndexError, TypeError, AttributeError):
                     print("ai-usage: unsupported generation metadata", file=sys.stderr)
                     continue
@@ -144,8 +214,10 @@ def main():
         state.execute("CREATE TABLE IF NOT EXISTS positions(session TEXT PRIMARY KEY, idx INTEGER)")
         state.execute("CREATE TABLE IF NOT EXISTS pending(id INTEGER PRIMARY KEY AUTOINCREMENT, log TEXT)")
         if sys.argv[1:] != ["--flush"]:
-            session = str(uuid.UUID(json.load(sys.stdin)["conversationId"]))
-            collect(state, home / ".gemini/antigravity-cli/conversations", session)
+            hook = json.load(sys.stdin)
+            session = str(uuid.UUID(hook["conversationId"]))
+            directory = conversation_directory(home, hook, session)
+            collect(state, directory, session, hook_context(hook, config))
         flush(state, config)
     finally:
         state.close()

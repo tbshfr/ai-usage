@@ -31,6 +31,7 @@
   <p>On the machine running <code>agy</code>, save <a href="/integrations/antigravity.py" download>antigravity.py</a> in <code>~/.config/ai-usage/</code>. The hook uses Python 3 and its standard library.</p>
   <p>Save this as <code>~/.config/ai-usage/antigravity.json</code>. Restrict access to your account.</p>
   {{template "setup-snippet" "antigravity-config"}}
+  <p>To send the local repository name and branch at stop time, add <code>"include_git": true</code> to the configuration. Git details are off by default.</p>
   <p>Merge this entry into <code>~/.gemini/config/hooks.json</code> and start a new session.</p>
   {{template "setup-snippet" "antigravity-hook"}}
   <p class="muted">At each stop the hook reads local generation metadata and sends usage over OTLP/HTTP. The first stop includes earlier calls in that conversation. Times reflect collection. Failed exports retry at the next stop.</p>

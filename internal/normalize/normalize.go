@@ -15,10 +15,11 @@ import (
 )
 
 const (
-	SourceCopilot    = "copilot"
-	SourceOpenCode   = "opencode"
-	SourceCodex      = "codex"
-	SourceClaudeCode = "claude-code"
+	SourceCopilot     = "copilot"
+	SourceOpenCode    = "opencode"
+	SourceCodex       = "codex"
+	SourceClaudeCode  = "claude-code"
+	SourceAntigravity = "antigravity"
 )
 
 // Generation is the canonical usage record. Nullable fields stay nil when the
@@ -137,6 +138,8 @@ func FromLog(source string, resource pcommon.Map, lr plog.LogRecord) (Generation
 	switch source {
 	case SourceCodex:
 		return FromCodexLog(resource, lr)
+	case SourceAntigravity:
+		return fromAntigravityLog(resource, lr)
 	case SourceClaudeCode:
 		return FromClaudeCodeLog(resource, lr)
 	default:
@@ -173,6 +176,9 @@ func DetectSource(resource, spanAttrs pcommon.Map) string {
 // DetectLogSource classifies supported log producers from resource metadata.
 func DetectLogSource(resource pcommon.Map) string {
 	service := strings.ToLower(firstString(resource, "service.name"))
+	if service == "antigravity-cli" {
+		return SourceAntigravity
+	}
 	if strings.HasPrefix(service, "claude-code") {
 		return SourceClaudeCode
 	}

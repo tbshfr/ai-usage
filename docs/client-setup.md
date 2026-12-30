@@ -15,6 +15,54 @@ per machine or client on the dashboard's **OTLP tokens** page (`/settings/tokens
 group them (for example `work` and `private`) to compare usage per group; see
 [OTLP tokens](configuration.md#otlp-tokens).
 
+## Antigravity CLI
+
+Install the Python hook on the machine running `agy`. It uses Python 3.8+
+with SQLite and needs no additional packages or local ai-usage installation.
+The hook was tested with Antigravity CLI 1.6.6 on Linux.
+
+1. Create a private directory with `mkdir -p -m 700 ~/.config/ai-usage`.
+   Download [antigravity.py](../web/public/integrations/antigravity.py) from
+   **Client setup → Antigravity CLI** on your dashboard and save it there.
+2. Save the following as `~/.config/ai-usage/antigravity.json` and run
+   `chmod 600 ~/.config/ai-usage/antigravity.json`. Use the OTLP/HTTP URL
+   including `/v1/logs`. Remote receivers require HTTPS. For an unauthenticated
+   loopback receiver, omit the token property.
+
+   ```json
+   {
+     "endpoint": "https://usage.example.com/v1/logs",
+     "token": "<token>"
+   }
+   ```
+
+3. Merge this entry into `~/.gemini/config/hooks.json` and start a new session.
+
+   ```json
+   {
+     "ai-usage": {
+       "Stop": [{
+         "type": "command",
+         "command": "python3 -I ~/.config/ai-usage/antigravity.py",
+         "timeout": 8
+       }]
+     }
+   }
+   ```
+
+After a turn, check **Sessions → Requests**. Each stop reads new
+`gen_metadata` rows from the current conversation's SQLite database under
+`~/.gemini/antigravity-cli/conversations/` in read-only mode. The first
+stop in a resumed conversation includes its existing calls. Timestamps
+reflect collection time, so earlier calls count toward the day of collection.
+The database format is undocumented and may change with CLI updates.
+
+Only the model, session and response IDs, token counts, timestamp and event
+labels leave the machine. The hook keeps its position and unsent usage in
+`~/.config/ai-usage/antigravity.sqlite`. Failed deliveries retry on the next
+stop. To retry manually, run `python3 -I ~/.config/ai-usage/antigravity.py --flush`.
+Remove the hook entry to stop collection.
+
 ## OpenCode
 
 OpenCode 2.x exports OpenTelemetry natively; no plugin is needed. OpenCode 1.x

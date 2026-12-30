@@ -24,6 +24,7 @@ func TestSetupPageRendersEveryAgent(t *testing.T) {
 	srv := newServer(t)
 	defer srv.Close()
 	want := map[string]string{
+		"antigravity": "/integrations/antigravity.py",
 		"claude-code": `~/.claude/settings.json`,
 		"codex":       `<span data-endpoint>http://127.0.0.1:4318</span>/v1/logs`,
 		"opencode":    `opencode service set env OTEL_EXPORTER_OTLP_ENDPOINT '<span data-endpoint>http://127.0.0.1:4318</span>'`,

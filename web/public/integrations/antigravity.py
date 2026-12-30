@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Send Antigravity CLI generation metadata to ai-usage from a Stop hook."""
+
+import json
+import sqlite3
+import sys
+import time
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+
+def varint(data, pos):
+    value = 0
+    for shift in range(0, 70, 7):
+        byte = data[pos]
+        pos += 1
+        value |= (byte & 127) << shift
+        if byte < 128:
+            return value, pos
+    raise ValueError("invalid varint")
+
+
+def fields(data):
+    """Read scalar protobuf fields without descending into unrelated messages."""
+    pos, result = 0, {}
+    while pos < len(data):
+        tag, pos = varint(data, pos)
+        number, wire = divmod(tag, 8)
+        if wire == 0:
+            result[number], pos = varint(data, pos)
+        elif wire == 2:
+            size, pos = varint(data, pos)
+            result[number] = data[pos:pos + size]
+            pos += size
+        elif wire in (1, 5):
+            pos += 8 if wire == 1 else 4
+        else:
+            raise ValueError("unsupported protobuf field")
+        if pos > len(data):
+            raise ValueError("truncated message")
+    return result
+
+
+def attribute(key, value):
+    kind = "intValue" if isinstance(value, int) else "stringValue"
+    return {"key": key, "value": {kind: str(value)}}
+
+
+def record(data, session, timestamp):
+    # agy 1.6.6 GeneratorMetadata.chatModel. Never serialize the raw message.
+    model = fields(fields(data)[1])
+    usage = fields(model[4])
+    for key in (2, 3, 4, 5, 9):
+        count = usage.get(key, 0)
+        if not isinstance(count, int) or count > 1_000_000_000:
+            raise ValueError("invalid token count")
+    if usage.get(9, 0) > usage.get(3, 0):
+        raise ValueError("invalid thinking count")
+    if not any(usage.get(k) for k in (2, 3, 4, 5)):
+        return None
+    if not model[19] or not usage[11]:
+        raise ValueError("missing generation identity")
+    attrs = {
+        "event.name": "antigravity.generation",
+        "session.id": session,
+        "request_id": usage[11].decode(),
+        "model": model[19].decode(),
+        "input_tokens": usage.get(2, 0),
+        "output_tokens": usage.get(3, 0),
+        "cache_creation_tokens": usage.get(4, 0),
+        "cache_read_tokens": usage.get(5, 0),
+        "reasoning_tokens": usage.get(9, 0),
+    }
+    return {"timeUnixNano": str(timestamp),
+            "attributes": [attribute(k, v) for k, v in attrs.items()]}
+
+
+def collect(state, directory, session):
+    path = directory / (session + ".db")
+    source = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1)
+    try:
+        with state:
+            state.execute("BEGIN IMMEDIATE")
+            row = state.execute("SELECT idx FROM positions WHERE session=?", (session,)).fetchone()
+            last = row[0] if row else -1
+            timestamp = time.time_ns()
+            for idx, data in source.execute(
+                    "SELECT idx, data FROM gen_metadata WHERE idx > ? ORDER BY idx", (last,)):
+                try:
+                    log = record(data, session, timestamp)
+                except (KeyError, ValueError, IndexError, TypeError, AttributeError):
+                    print("ai-usage: unsupported generation metadata", file=sys.stderr)
+                    continue
+                if log:
+                    state.execute("INSERT INTO pending(log) VALUES (?)", (json.dumps(log),))
+                last = idx
+            state.execute("INSERT OR REPLACE INTO positions VALUES (?, ?)", (session, last))
+    finally:
+        source.close()
+
+
+def flush(state, config):
+    endpoint = config["endpoint"]
+    url = urllib.parse.urlsplit(endpoint)
+    if url.scheme != "https" and not (
+            url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1", "::1")):
+        raise ValueError("use HTTPS for remote receivers")
+    headers = {"Content-Type": "application/json"}
+    if config.get("token"):
+        headers["Authorization"] = "Bearer " + config["token"]
+    # A slow receiver must not hold up the CLI indefinitely.
+    opener = urllib.request.build_opener(NoRedirect)
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        rows = state.execute("SELECT id,log FROM pending ORDER BY id LIMIT 100").fetchall()
+        if not rows:
+            return
+        payload = {"resourceLogs": [{
+            "resource": {"attributes": [attribute("service.name", "antigravity-cli")]},
+            "scopeLogs": [{"logRecords": [json.loads(log) for _, log in rows]}],
+        }]}
+        req = urllib.request.Request(endpoint, json.dumps(payload).encode(), headers)
+        with opener.open(req, timeout=2) as response:
+            result = json.loads(response.read() or b"{}")
+            if int((result.get("partialSuccess") or {}).get("rejectedLogRecords", 0)):
+                raise ValueError("partial export")
+        with state:
+            state.execute("DELETE FROM pending WHERE id <= ?", (rows[-1][0],))
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def main():
+    home = Path.home()
+    folder = home / ".config/ai-usage"
+    config = json.loads((folder / "antigravity.json").read_text())
+    state = sqlite3.connect(folder / "antigravity.sqlite", timeout=1)
+    try:
+        state.execute("CREATE TABLE IF NOT EXISTS positions(session TEXT PRIMARY KEY, idx INTEGER)")
+        state.execute("CREATE TABLE IF NOT EXISTS pending(id INTEGER PRIMARY KEY AUTOINCREMENT, log TEXT)")
+        if sys.argv[1:] != ["--flush"]:
+            session = str(uuid.UUID(json.load(sys.stdin)["conversationId"]))
+            collect(state, home / ".gemini/antigravity-cli/conversations", session)
+        flush(state, config)
+    finally:
+        state.close()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print("ai-usage: export failed (" + type(error).__name__ + ")", file=sys.stderr)
+        if sys.argv[1:] == ["--flush"]:
+            sys.exit(1)

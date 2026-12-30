@@ -1,8 +1,8 @@
 # ai-usage
 
 `ai-usage` is a self-hosted dashboard for AI coding-tool usage. It receives
-OpenTelemetry data from OpenCode, VS Code GitHub Copilot, Codex CLI, and Claude
-Code, normalizes each model call, and stores the result in SQLite.
+OpenTelemetry data from OpenCode, VS Code GitHub Copilot, Codex CLI, Claude Code,
+and Antigravity CLI, normalizes each model call, and stores the result in SQLite.
 
 The dashboard shows token use, cache hit rates, costs, trends, model and provider
 breakdowns, and requests grouped by session. The web UI, JSON API, OTLP
@@ -48,6 +48,7 @@ when you configure their address.
 | OpenCode 2.x | Native per-call `SessionStep.attempt` spans | Uses the reported cost; estimates OpenCode Go calls at API rates |
 | VS Code GitHub Copilot | Native per-call chat spans | Estimates missing costs when pricing is available |
 | Codex CLI | Native terminal response logs | Estimates missing costs when pricing is available |
+| Antigravity CLI | Standalone Python Stop hook reading local generation metadata | Estimates when pricing is available |
 | Claude Code | Native `claude_code.api_request` logs | Uses positive reported costs, otherwise estimates when possible |
 
 The receiver also accepts OTLP metrics and unused log records from these

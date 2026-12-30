@@ -225,6 +225,8 @@ func friendlySource(s string) string {
 		return "VS Code Copilot"
 	case "codex":
 		return "Codex"
+	case "antigravity":
+		return "Antigravity CLI"
 	case "claude-code":
 		return "Claude Code"
 	default:

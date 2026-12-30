@@ -26,6 +26,14 @@
   <p>Claude Code has built-in OpenTelemetry support configured through environment variables. Add them to the <code>env</code> block of <code>~/.claude/settings.json</code> so every session exports:</p>
   {{template "setup-snippet" "claude-code-settings"}}
   <p class="muted">Leave <code>OTEL_LOG_USER_PROMPTS</code> and <code>OTEL_LOG_TOOL_DETAILS</code> unset. Logs are exported every 5 seconds by default (<code>OTEL_LOGS_EXPORT_INTERVAL</code>, in milliseconds). A positive reported <code>cost_usd</code> is used as-is; otherwise the local pricing fallback estimates the cost. Reasoning tokens are not reported and show as unknown.</p>
+{{else if eq .Setup.Agent "antigravity"}}
+  <h3>Antigravity CLI</h3>
+  <p>On the machine running <code>agy</code>, save <a href="/integrations/antigravity.py" download>antigravity.py</a> in <code>~/.config/ai-usage/</code>. The hook uses Python 3 and its standard library.</p>
+  <p>Save this as <code>~/.config/ai-usage/antigravity.json</code>. Restrict access to your account.</p>
+  {{template "setup-snippet" "antigravity-config"}}
+  <p>Merge this entry into <code>~/.gemini/config/hooks.json</code> and start a new session.</p>
+  {{template "setup-snippet" "antigravity-hook"}}
+  <p class="muted">At each stop the hook reads local generation metadata and sends usage over OTLP/HTTP. The first stop includes earlier calls in that conversation. Times reflect collection. Failed exports retry at the next stop.</p>
 {{else if eq .Setup.Agent "codex"}}
   <h3>Codex CLI</h3>
   <p>Codex has a native OTLP log exporter. Add this block to the user-level <code>~/.codex/config.toml</code>; project-level <code>.codex/config.toml</code> files cannot set <code>otel</code>.</p>
@@ -67,6 +75,19 @@
     "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",<span data-auth hidden>
     "OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer &lt;token&gt;",</span>
     "OTEL_EXPORTER_OTLP_ENDPOINT": "<span data-endpoint>http://127.0.0.1:4318</span>"
+  }
+}</code></pre>
+{{- else if eq . "antigravity-config"}}<pre><code>{
+  "endpoint": "<span data-endpoint>http://127.0.0.1:4318</span>/v1/logs"<span data-auth hidden>,
+  "token": "&lt;token&gt;"</span>
+}</code></pre>
+{{- else if eq . "antigravity-hook"}}<pre><code>{
+  "ai-usage": {
+    "Stop": [{
+      "type": "command",
+      "command": "python3 -I ~/.config/ai-usage/antigravity.py",
+      "timeout": 8
+    }]
   }
 }</code></pre>
 {{- else if eq . "codex-config"}}<pre><code>[otel]
